@@ -1,5 +1,11 @@
 """BCI Longitudinal Schema & Lightweight Lakehouse Engine."""
 
+from bci_longitudinal.biomarkers import (
+    BiomarkerExtractor,
+    compute_brain_symmetry_index,
+    compute_corticomuscular_coherence,
+    compute_relative_bandpowers,
+)
 from bci_longitudinal.ingestion import (
     IngestionResult,
     PhysioNetFetchResult,
@@ -14,11 +20,20 @@ from bci_longitudinal.ingestion import (
 )
 from bci_longitudinal.interop import to_mne_epochs, to_mne_raw
 from bci_longitudinal.ml import (
+    BenchmarkResult,
     DataLeakageError,
+    EEGNet,
     LongitudinalWindowDataset,
+    MultimodalWindowDataset,
     SubjectStrictSplitter,
+    TemporalForwardSplitter,
+    TemporalLeakageError,
     assert_no_subject_leakage,
+    assert_no_temporal_leakage,
+    build_multimodal_window_index,
     create_dataloaders,
+    create_multimodal_dataloaders,
+    run_eegnet_benchmark,
 )
 from bci_longitudinal.privacy import (
     DeidentificationReceipt,
@@ -38,6 +53,7 @@ from bci_longitudinal.schema import (
     SCHEMA_VERSION,
     AISGrade,
     BiologicalSex,
+    BiomarkerRecord,
     ClinicalAssessment,
     DerivedDataset,
     Etiology,
@@ -56,19 +72,23 @@ from bci_longitudinal.schema import (
 )
 from bci_longitudinal.storage import BCILakehouse, SignalZarrStore
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "SCHEMA_VERSION",
     "AISGrade",
     "BCILakehouse",
+    "BenchmarkResult",
     "BiologicalSex",
+    "BiomarkerExtractor",
+    "BiomarkerRecord",
     "ChannelQC",
     "ClinicalAssessment",
     "ClinicalFilter",
     "DataLeakageError",
     "DeidentificationReceipt",
     "DerivedDataset",
+    "EEGNet",
     "Etiology",
     "EventDomain",
     "EventMarker",
@@ -77,6 +97,7 @@ __all__ = [
     "InterventionType",
     "LakehouseQueryEngine",
     "LongitudinalWindowDataset",
+    "MultimodalWindowDataset",
     "PhysioNetFetchResult",
     "PreprocessingConfig",
     "QCThresholds",
@@ -91,11 +112,19 @@ __all__ = [
     "Subject",
     "SubjectStrictSplitter",
     "SyntheticDatasetResult",
+    "TemporalForwardSplitter",
+    "TemporalLeakageError",
     "WindowQCResult",
     "XDFIngestionResult",
     "assert_no_subject_leakage",
+    "assert_no_temporal_leakage",
+    "build_multimodal_window_index",
+    "compute_brain_symmetry_index",
+    "compute_corticomuscular_coherence",
+    "compute_relative_bandpowers",
     "compute_subject_date_shift_days",
     "create_dataloaders",
+    "create_multimodal_dataloaders",
     "deidentify_edf",
     "export_json_schemas",
     "fetch_physionet_eegmmi",
@@ -104,6 +133,7 @@ __all__ = [
     "ingest_edf_recording",
     "ingest_xdf_recording",
     "pseudonymize_subject_id",
+    "run_eegnet_benchmark",
     "to_mne_epochs",
     "to_mne_raw",
     "write_synthetic_xdf",

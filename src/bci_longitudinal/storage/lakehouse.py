@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from bci_longitudinal.lineage.preprocessing import apply_preprocessing
 from bci_longitudinal.schema.models import (
     SCHEMA_VERSION,
+    BiomarkerRecord,
     ClinicalAssessment,
     DerivedDataset,
     EventMarker,
@@ -144,6 +145,25 @@ TABLE_SCHEMAS: dict[str, dict[str, pl.DataType]] = {
         "created_at_utc": pl.Datetime("us", "UTC"),
         "extra_steps_json": pl.String,
     },
+    "biomarker_features": {
+        "biomarker_id": pl.String,
+        "stream_id": pl.String,
+        "subject_id": pl.String,
+        "session_id": pl.String,
+        "derived_pipeline": pl.String,
+        "feature_version": pl.String,
+        "rel_delta": pl.Float64,
+        "rel_theta": pl.Float64,
+        "rel_alpha_mu": pl.Float64,
+        "rel_beta": pl.Float64,
+        "rel_gamma": pl.Float64,
+        "erd_mu_pct": pl.Float64,
+        "erd_beta_pct": pl.Float64,
+        "bsi_1_30hz": pl.Float64,
+        "cmc_beta_max": pl.Float64,
+        "computed_at_utc": pl.Datetime("us", "UTC"),
+        "extra_metrics_json": pl.String,
+    },
 }
 
 TABLE_PRIMARY_KEYS: dict[str, str] = {
@@ -154,6 +174,7 @@ TABLE_PRIMARY_KEYS: dict[str, str] = {
     "intervention_params": "intervention_id",
     "event_markers": "event_id",
     "derived_datasets": "derived_id",
+    "biomarker_features": "biomarker_id",
 }
 
 _JSON_FIELD_MAP: dict[str, tuple[str, str]] = {
@@ -162,6 +183,7 @@ _JSON_FIELD_MAP: dict[str, tuple[str, str]] = {
     "intervention_params": ("extra_params", "extra_params_json"),
     "event_markers": ("payload", "payload_json"),
     "derived_datasets": ("extra_steps", "extra_steps_json"),
+    "biomarker_features": ("extra_metrics", "extra_metrics_json"),
 }
 
 
@@ -269,6 +291,9 @@ class BCILakehouse:
 
     def upsert_derived(self, derived: Sequence[DerivedDataset]) -> int:
         return self._upsert_records("derived_datasets", derived)
+
+    def upsert_biomarkers(self, biomarkers: Sequence[BiomarkerRecord]) -> int:
+        return self._upsert_records("biomarker_features", biomarkers)
 
     # ------------------------------------------------------------------
     # Signal read / write helpers
