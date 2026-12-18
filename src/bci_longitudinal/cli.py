@@ -1,0 +1,226 @@
+"""Command-line interface (`bci-lake`) for managing the BCI Longitudinal Lakehouse."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import typer
+
+from bci_longitudinal.ingestion.edf_ingestor import ingest_clinical_csv, ingest_edf_recording
+from bci_longitudinal.ingestion.synthetic import generate_synthetic_lakehouse
+from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
+from bci_longitudinal.schema.models import (
+    PreprocessingConfig,
+    SignalModality,
+    SpatialReference,
+    export_json_schemas,
+)
+from bci_longitudinal.storage.lakehouse import BCILakehouse
+
+app = typer.Typer(
+    name="bci-lake",
+    help="BCI Longitudinal Schema & Lightweight Lakehouse CLI (Zarr v3 + Parquet + DuckDB/Polars).",
+    no_args_is_help=True,
+)
+
+
+@app.command()
+def demo(
+    output: Path = typer.Option(Path("./data/demo_lakehouse"), "--output", "-o"),
+    subjects: int = typer.Option(6, "--subjects", min=2),
+    sessions_per_subject: int = typer.Option(4, "--sessions-per-subject", min=1),
+    duration_sec: float = typer.Option(30.0, "--duration-sec", min=4.0),
+    sampling_rate_hz: float = typer.Option(250.0, "--fs", min=50.0),
+    seed: int = typer.Option(42, "--seed"),
+) -> None:
+    """Generate a synthetic longitudinal Lakehouse (real EDF+ files + clinical CSV + VR/FES)."""
+    res = generate_synthetic_lakehouse(
+        output_dir=output,
+        n_subjects=subjects,
+        sessions_per_subject=sessions_per_subject,
+        duration_sec=duration_sec,
+        sampling_rate_hz=sampling_rate_hz,
+        seed=seed,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "lakehouse_dir": str(res.lakehouse_dir),
+                "clinical_csv": str(res.clinical_csv_path),
+                "subjects": res.n_subjects,
+                "assessments": res.n_assessments,
+                "sessions": res.n_sessions,
+                "streams": res.n_streams,
+                "events": res.n_events,
+                "interventions": res.n_interventions,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command()
+def summary(lakehouse_dir: Path = typer.Argument(...)) -> None:
+    """Display Lakehouse entity counts, cohorts, modalities, and longitudinal date span."""
+    lake = BCILakehouse(lakehouse_dir)
+    typer.echo(json.dumps(lake.summary(), indent=2))
+
+
+@app.command("ingest-csv")
+def ingest_csv_cmd(
+    lakehouse: Path = typer.Option(..., "--lakehouse", "-l"),
+    csv_path: Path = typer.Option(..., "--csv", "-c"),
+) -> None:
+    """Ingest longitudinal clinical CSV into validated Subject and ClinicalAssessment tables."""
+    lake = BCILakehouse(lakehouse)
+    subjects, assessments = ingest_clinical_csv(lake, csv_path)
+    typer.echo(f"Ingested {len(subjects)} subjects and {len(assessments)} clinical assessments.")
+
+
+@app.command("ingest-edf")
+def ingest_edf_cmd(
+    lakehouse: Path = typer.Option(..., "--lakehouse", "-l"),
+    edf: Path = typer.Option(..., "--edf", "-e"),
+    subject_id: str = typer.Option(..., "--subject-id"),
+    session_id: str = typer.Option(..., "--session-id"),
+    session_index: int = typer.Option(1, "--session-index"),
+    protocol_phase: str = typer.Option("closed_loop_bci", "--phase"),
+    modality: SignalModality = typer.Option(SignalModality.EEG, "--modality"),
+    clinical_csv: Path | None = typer.Option(None, "--clinical-csv"),
+    overwrite: bool = typer.Option(False, "--overwrite"),
+) -> None:
+    """Ingest an EDF/BDF recording (and optional clinical CSV) into Zarr v3 + Parquet."""
+    lake = BCILakehouse(lakehouse)
+    if clinical_csv is not None:
+        ingest_clinical_csv(lake, clinical_csv)
+
+    res = ingest_edf_recording(
+        lakehouse=lake,
+        edf_path=edf,
+        subject_id=subject_id,
+        session_id=session_id,
+        session_index=session_index,
+        protocol_phase=protocol_phase,
+        modality=modality,
+        overwrite=overwrite,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "stream_id": res.stream.stream_id,
+                "zarr_path": res.stream.zarr_path,
+                "shape": [res.stream.n_channels, res.stream.n_samples],
+                "sampling_rate_hz": res.stream.sampling_rate_hz,
+                "events_ingested": res.n_events_ingested,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command()
+def derive(
+    lakehouse_dir: Path = typer.Argument(...),
+    pipeline: str = typer.Option("mu_beta_car", "--pipeline", "-p"),
+    version: str = typer.Option("1.0.0", "--version"),
+    low_hz: float | None = typer.Option(8.0, "--low"),
+    high_hz: float | None = typer.Option(30.0, "--high"),
+    notch_hz: float | None = typer.Option(60.0, "--notch"),
+    target_fs: float | None = typer.Option(None, "--target-fs"),
+    ref: SpatialReference = typer.Option(SpatialReference.CAR, "--ref"),
+    modality: SignalModality = typer.Option(SignalModality.EEG, "--modality"),
+) -> None:
+    """Materialize a versioned DerivedDataset preprocessing pipeline across matching streams."""
+    lake = BCILakehouse(lakehouse_dir)
+    cfg = PreprocessingConfig(
+        pipeline_name=pipeline,
+        pipeline_version=version,
+        bandpass_low_hz=low_hz,
+        bandpass_high_hz=high_hz,
+        notch_hz=notch_hz,
+        target_sampling_rate_hz=target_fs,
+        spatial_reference=ref,
+    )
+    derived = lake.materialize_derived_all(cfg, modality=modality)
+    typer.echo(f"Materialized {len(derived)} derived streams under pipeline '{pipeline}'.")
+
+
+@app.command()
+def query(
+    lakehouse_dir: Path = typer.Argument(...),
+    cohort: str | None = typer.Option(None, "--cohort"),
+    etiology: str | None = typer.Option(None, "--etiology"),
+    min_wisci: int | None = typer.Option(None, "--min-wisci"),
+    max_wisci: int | None = typer.Option(None, "--max-wisci"),
+    min_lems: int | None = typer.Option(None, "--min-lems"),
+    min_fugl_meyer_ue: int | None = typer.Option(None, "--min-fm-ue"),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+) -> None:
+    """Query longitudinal streams joined with their nearest clinical assessments."""
+    lake = BCILakehouse(lakehouse_dir)
+    engine = LakehouseQueryEngine(lake)
+    filt = ClinicalFilter(
+        cohorts=[cohort] if cohort else None,
+        etiologies=[etiology] if etiology else None,
+        min_wisci_ii=min_wisci,
+        max_wisci_ii=max_wisci,
+        min_asia_motor_lems=min_lems,
+        min_fugl_meyer_ue=min_fugl_meyer_ue,
+    )
+    df = engine.query_longitudinal_streams(
+        clinical_filter=filt,
+        derived_pipeline=derived_pipeline,
+    )
+    cols = [
+        c
+        for c in [
+            "subject_id",
+            "session_id",
+            "cohort",
+            "etiology",
+            "timepoint_label",
+            "wisci_ii",
+            "asia_grade",
+            "asia_motor_lems",
+            "fugl_meyer_ue",
+            "duration_sec",
+            "is_derived",
+        ]
+        if c in df.columns
+    ]
+    typer.echo(str(df.select(cols)))
+
+
+@app.command("export-schema")
+def export_schema_cmd(
+    output: Path | None = typer.Option(None, "--output", "-o"),
+) -> None:
+    """Export JSON Schema (draft 2020-12) contracts for all Pydantic v2 entities."""
+    schemas = export_json_schemas()
+    rendered = json.dumps(schemas, indent=2) + "\n"
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered, encoding="utf-8")
+        typer.echo(f"Wrote JSON schemas to {output}")
+    else:
+        typer.echo(rendered)
+
+
+@app.command()
+def serve(
+    lakehouse_dir: Path = typer.Argument(...),
+    host: str = typer.Option("127.0.0.1", "--host"),
+    port: int = typer.Option(8000, "--port"),
+) -> None:
+    """Run the FastAPI longitudinal query server."""
+    import uvicorn
+
+    from bci_longitudinal.api.app import create_app
+
+    api = create_app(lakehouse_dir)
+    uvicorn.run(api, host=host, port=port)
+
+
+if __name__ == "__main__":
+    app()

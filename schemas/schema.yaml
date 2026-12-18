@@ -1,0 +1,188 @@
+# Canonical Schema Specification — BCI Longitudinal Neurorehabilitation Lakehouse
+# Version: 0.1.0
+# Compatible with: BIDS-EEG / NWB metadata conventions & Pydantic v2 contracts
+
+schema_version: "0.1.0"
+name: "bci-longitudinal-schema"
+description: >
+  Open longitudinal data schema for clinical Brain-Computer Interface (BCI)
+  neurorehabilitation studies (e.g., SCI/WANR and post-stroke motor recovery),
+  unifying immutable raw electrophysiology (Zarr v3), synchronized VR/FES/robotic
+  events, serial clinical scales, and reproducible preprocessing lineage.
+
+enums:
+  BiologicalSex: [F, M, O, U]
+  Etiology: [SCI_TRAUMATIC, SCI_NON_TRAUMATIC, STROKE_ISCHEMIC, STROKE_HEMORRHAGIC, TBI, OTHER]
+  AISGrade: [A, B, C, D, E]
+  SignalModality: [EEG, sEMG, EOG, ECG, IMU, FORCE, EXOSKELETON_KINEMATICS, VR_POSE]
+  InterventionType: [FES, TDCS, TMS, VR_FEEDBACK, EXOSKELETON, ROBOTIC_ORTHOSIS, TACTILE_FEEDBACK, MOTOR_IMAGERY]
+  SpatialReference: [RAW, CAR, LAPLACIAN, BIPOLAR, LINKED_MASTOID, REST, CZ]
+  SplitPartition: [train, val, test]
+  EventDomain: [VR, FES, ROBOTICS, CLINICAL_CUE, ARTIFACT, SYSTEM]
+
+entities:
+  Subject:
+    layer: clinical_relational
+    table: subjects
+    primary_key: subject_id
+    bids_mapping: "participants.tsv (participant_id)"
+    description: "Longitudinal patient profile with stable clinical baseline metadata."
+    fields:
+      subject_id: { type: string, required: true, pattern: "^sub-[A-Za-z0-9_-]+$", description: "BIDS-compatible unique subject identifier." }
+      cohort: { type: string, required: true, description: "Study protocol or clinical trial cohort (e.g., WANR-2026, STROKE-MI-01)." }
+      site_id: { type: string, required: true, description: "Clinical center or laboratory identifier." }
+      sex: { type: BiologicalSex, required: true }
+      birth_year: { type: integer, required: false, ge: 1900, le: 2026 }
+      etiology: { type: Etiology, required: true, description: "Primary neurological condition." }
+      lesion_level_or_territory: { type: string, required: false, description: "Anatomical lesion level (e.g., T4, C6, Left MCA)." }
+      lesion_onset_date: { type: date, required: false, description: "Date of injury or stroke onset." }
+      enrollment_date: { type: date, required: true, description: "Date subject entered the longitudinal BCI protocol." }
+      dominant_hand: { type: string, required: false, enum: [left, right, ambidextrous] }
+      baseline_notes: { type: string, required: false }
+      metadata: { type: object, required: false, default: {} }
+
+  ClinicalAssessment:
+    layer: clinical_relational
+    table: clinical_assessments
+    primary_key: assessment_id
+    foreign_keys:
+      subject_id: Subject.subject_id
+    description: "Serial clinical scale evaluation captured across longitudinal rehabilitation months."
+    fields:
+      assessment_id: { type: string, required: true, description: "Unique assessment identifier." }
+      subject_id: { type: string, required: true }
+      assessment_date: { type: date, required: true }
+      days_since_enrollment: { type: integer, required: false, ge: 0, description: "Elapsed protocol days since Subject.enrollment_date." }
+      timepoint_label: { type: string, required: false, description: "Protocol milestone (e.g., T0_baseline, M3, M6, M9_followup)." }
+      evaluator_id: { type: string, required: false, description: "Anonymized clinician / physiotherapist ID." }
+      wisci_ii: { type: integer, required: false, ge: 0, le: 20, description: "Walking Index for Spinal Cord Injury II (0-20)." }
+      asia_grade: { type: AISGrade, required: false, description: "ASIA Impairment Scale (AIS A-E)." }
+      asia_motor_uems: { type: integer, required: false, ge: 0, le: 50, description: "Upper Extremity Motor Score (0-50)." }
+      asia_motor_lems: { type: integer, required: false, ge: 0, le: 50, description: "Lower Extremity Motor Score (LEMS, 0-50)." }
+      asia_sensory_lt: { type: integer, required: false, ge: 0, le: 112, description: "Light Touch sensory score (0-112)." }
+      asia_sensory_pp: { type: integer, required: false, ge: 0, le: 112, description: "Pin Prick sensory score (0-112)." }
+      fugl_meyer_ue: { type: integer, required: false, ge: 0, le: 66, description: "Fugl-Meyer Assessment Upper Extremity motor score (0-66)." }
+      fugl_meyer_le: { type: integer, required: false, ge: 0, le: 34, description: "Fugl-Meyer Assessment Lower Extremity motor score (0-34)." }
+      ashworth_spasticity_max: { type: float, required: false, ge: 0.0, le: 4.0, description: "Modified Ashworth Scale (0, 1, 1.5, 2, 3, 4)." }
+      medications: { type: array<string>, required: false, default: [] }
+      therapist_notes: { type: string, required: false }
+      structural_imaging_ref: { type: string, required: false, description: "Optional URI/path to linked MRI/DTI BIDS session." }
+
+  Session:
+    layer: clinical_relational
+    table: sessions
+    primary_key: session_id
+    foreign_keys:
+      subject_id: Subject.subject_id
+      nearest_assessment_id: ClinicalAssessment.assessment_id
+    bids_mapping: "sub-<id>/ses-<label>"
+    description: "Single clinical BCI training or evaluation visit."
+    fields:
+      session_id: { type: string, required: true, pattern: "^ses-[A-Za-z0-9_-]+$" }
+      subject_id: { type: string, required: true }
+      session_index: { type: integer, required: true, ge: 1, description: "1-based sequential session counter for the subject." }
+      session_datetime_utc: { type: datetime, required: true }
+      protocol_phase: { type: string, required: true, description: "e.g., calibration, closed_loop_vr, exoskeleton_gait, fes_reaching." }
+      nearest_assessment_id: { type: string, required: false, description: "Explicit link to closest longitudinal ClinicalAssessment." }
+      duration_sec: { type: float, required: false, gt: 0 }
+      operator_id: { type: string, required: false }
+      impedance_ok: { type: boolean, required: false }
+      clinical_notes: { type: string, required: false }
+
+  RecordingStream:
+    layer: raw_signals_index
+    table: recording_streams
+    primary_key: stream_id
+    foreign_keys:
+      session_id: Session.session_id
+      subject_id: Subject.subject_id
+    bids_mapping: "*_eeg.json + *_channels.tsv"
+    description: "Immutable pointer and acquisition metadata for a Zarr v3 multidimensional signal block."
+    fields:
+      stream_id: { type: string, required: true }
+      subject_id: { type: string, required: true }
+      session_id: { type: string, required: true }
+      modality: { type: SignalModality, required: true }
+      sampling_rate_hz: { type: float, required: true, gt: 0 }
+      n_channels: { type: integer, required: true, ge: 1 }
+      n_samples: { type: integer, required: true, ge: 1 }
+      duration_sec: { type: float, required: true, gt: 0 }
+      channel_names: { type: array<string>, required: true }
+      channel_units: { type: array<string>, required: true }
+      start_timestamp_utc: { type: datetime, required: true }
+      zarr_path: { type: string, required: true, description: "Relative path inside Lakehouse signals.zarr store." }
+      source_file: { type: string, required: false, description: "Original EDF/BDF/XDF filename." }
+      source_sha256: { type: string, required: false, description: "Immutable SHA-256 hash of source raw file." }
+      hardware_device: { type: string, required: false }
+      reference_scheme: { type: SpatialReference, required: false, default: RAW }
+      bids_metadata: { type: object, required: false, default: {} }
+
+  InterventionParams:
+    layer: events_telemetry
+    table: intervention_params
+    primary_key: intervention_id
+    foreign_keys:
+      session_id: Session.session_id
+      subject_id: Subject.subject_id
+    description: "Closed-loop stimulation, VR, or robotic actuation parameters applied during a session."
+    fields:
+      intervention_id: { type: string, required: true }
+      subject_id: { type: string, required: true }
+      session_id: { type: string, required: true }
+      intervention_type: { type: InterventionType, required: true }
+      start_offset_sec: { type: float, required: true, ge: 0 }
+      end_offset_sec: { type: float, required: false, ge: 0 }
+      target_muscle_or_region: { type: string, required: false, description: "e.g., Tibialis Anterior R, M1 C3." }
+      frequency_hz: { type: float, required: false, ge: 0 }
+      pulse_width_us: { type: float, required: false, ge: 0 }
+      amplitude_ma: { type: float, required: false, ge: 0 }
+      vr_environment: { type: string, required: false }
+      assistance_level_pct: { type: float, required: false, ge: 0, le: 100 }
+      extra_params: { type: object, required: false, default: {} }
+
+  EventMarker:
+    layer: events_telemetry
+    table: event_markers
+    primary_key: event_id
+    foreign_keys:
+      stream_id: RecordingStream.stream_id
+      session_id: Session.session_id
+      subject_id: Subject.subject_id
+    bids_mapping: "*_events.tsv"
+    description: "Time-synchronized trial cues, VR state transitions, FES triggers, and artifact spans."
+    fields:
+      event_id: { type: string, required: true }
+      subject_id: { type: string, required: true }
+      session_id: { type: string, required: true }
+      stream_id: { type: string, required: true }
+      domain: { type: EventDomain, required: true }
+      label: { type: string, required: true, description: "Canonical event label (e.g., MI_LEFT_HAND, REST, FES_ON, GAIT_STEP_R)." }
+      onset_sec: { type: float, required: true, ge: 0, description: "Offset in seconds from RecordingStream.start_timestamp_utc." }
+      duration_sec: { type: float, required: true, ge: 0 }
+      onset_sample: { type: integer, required: false, ge: 0 }
+      value: { type: float, required: false, description: "Optional numeric telemetry payload (e.g., decoder probability, torque)." }
+      payload: { type: object, required: false, default: {} }
+
+  DerivedDataset:
+    layer: lineage_feature_store
+    table: derived_datasets
+    primary_key: derived_id
+    foreign_keys:
+      parent_stream_id: RecordingStream.stream_id
+    description: "Reproducible lineage record for a transformed/preprocessed signal array or feature tensor."
+    fields:
+      derived_id: { type: string, required: true }
+      parent_stream_id: { type: string, required: true }
+      subject_id: { type: string, required: true }
+      session_id: { type: string, required: true }
+      pipeline_name: { type: string, required: true }
+      pipeline_version: { type: string, required: true }
+      bandpass_low_hz: { type: float, required: false, ge: 0 }
+      bandpass_high_hz: { type: float, required: false, gt: 0 }
+      notch_hz: { type: float, required: false, gt: 0 }
+      target_sampling_rate_hz: { type: float, required: false, gt: 0 }
+      spatial_reference: { type: SpatialReference, required: true, default: RAW }
+      zarr_path: { type: string, required: true, description: "Path inside derived.zarr store." }
+      config_hash: { type: string, required: true, description: "Deterministic SHA-256 hash of preprocessing config + parent_stream_id." }
+      created_at_utc: { type: datetime, required: true }
+      extra_steps: { type: array<object>, required: false, default: [] }

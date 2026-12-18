@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+title: "BCI Longitudinal Schema & Lakehouse Engine"
+message: "If you use this schema or Lakehouse engine in your research, please cite it using the metadata below."
+type: software
+authors:
+  - name: "AILake Contributors"
+    alias: "ailake-io"
+repository-code: "https://github.com/ailake-io/bci-longitudinal"
+url: "https://github.com/ailake-io/bci-longitudinal"
+license: MIT
+version: "0.1.0"
+date-released: "2026-12-18"
+keywords:
+  - brain-computer-interface
+  - neurorehabilitation
+  - longitudinal-data
+  - zarr
+  - lakehouse
+  - eeg
+  - bids
+  - duckdb
+  - polars
+  - pytorch
