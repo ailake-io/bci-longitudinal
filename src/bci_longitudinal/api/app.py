@@ -8,6 +8,7 @@ from typing import Any
 import polars as pl
 from fastapi import FastAPI, HTTPException, Query
 
+from bci_longitudinal.biomarkers.features import BiomarkerExtractor
 from bci_longitudinal.qc.engine import SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.schema.models import SCHEMA_VERSION, export_json_schemas
@@ -172,5 +173,22 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return report.model_dump(mode="json")
+
+    @app.get("/biomarkers")
+    def list_biomarkers(
+        derived_pipeline: str | None = None,
+        include_correlations: bool = False,
+    ) -> dict[str, Any]:
+        joined, correlations = BiomarkerExtractor.correlate_with_clinical_scales(
+            lakehouse=lakehouse,
+            derived_pipeline=derived_pipeline,
+        )
+        resp: dict[str, Any] = {
+            "count": joined.height,
+            "records": joined.to_dicts() if not joined.is_empty() else [],
+        }
+        if include_correlations:
+            resp["clinical_correlations"] = correlations
+        return resp
 
     return app

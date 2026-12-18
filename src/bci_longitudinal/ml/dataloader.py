@@ -10,7 +10,12 @@ import polars as pl
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from bci_longitudinal.ml.splits import SubjectStrictSplitter, assert_no_subject_leakage
+from bci_longitudinal.ml.splits import (
+    SubjectStrictSplitter,
+    TemporalForwardSplitter,
+    assert_no_subject_leakage,
+    assert_no_temporal_leakage,
+)
 from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.storage.lakehouse import BCILakehouse
@@ -88,6 +93,7 @@ class LongitudinalWindowDataset(Dataset[dict[str, Any]]):
             "window_id": str(row["window_id"]),
             "subject_id": str(row["subject_id"]),
             "session_id": str(row["session_id"]),
+            "session_index": int(row.get("session_index", 1)),
             "stream_id": str(row["stream_id"]),
             "start_sec": float(row["start_sec"]),
             "end_sec": float(row["end_sec"]),
@@ -112,7 +118,7 @@ def create_dataloaders(
     derived_pipeline: str | None = None,
     event_labels: list[str] | None = None,
     event_offset_sec: float = 0.0,
-    splitter: SubjectStrictSplitter | None = None,
+    splitter: SubjectStrictSplitter | TemporalForwardSplitter | None = None,
     batch_size: int = 16,
     num_workers: int = 0,
     channel_indices: list[int] | None = None,
@@ -121,10 +127,11 @@ def create_dataloaders(
     qc_filter: bool = False,
     qc_thresholds: QCThresholds | None = None,
 ) -> dict[str, DataLoader[dict[str, Any]]]:
-    """Query windows by clinical criteria and return subject-strict PyTorch DataLoaders.
+    """Query windows by clinical criteria and return leakage-free PyTorch DataLoaders.
 
-    Guarantees zero ``subject_id`` overlap across ``train``, ``val``, and ``test``.
-    When ``qc_filter=True``, automatically drops windows that fail automated Signal QC.
+    Supports both cross-subject splitting (``SubjectStrictSplitter``, zero subject overlap)
+    and within-subject longitudinal splitting (``TemporalForwardSplitter``, zero future
+    session leakage). When ``qc_filter=True``, drops windows failing automated Signal QC.
     """
     engine = LakehouseQueryEngine(lakehouse)
     window_index = engine.build_window_index(
@@ -146,7 +153,10 @@ def create_dataloaders(
 
     active_splitter = splitter or SubjectStrictSplitter()
     split_frames = active_splitter.split(window_index)
-    assert_no_subject_leakage(split_frames)
+    if isinstance(active_splitter, TemporalForwardSplitter):
+        assert_no_temporal_leakage(split_frames, order_col=active_splitter.order_col)
+    else:
+        assert_no_subject_leakage(split_frames)
 
     # Share a single consistent label encoder across train/val/test
     all_labels = sorted(

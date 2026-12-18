@@ -186,3 +186,31 @@ entities:
       config_hash: { type: string, required: true, description: "Deterministic SHA-256 hash of preprocessing config + parent_stream_id." }
       created_at_utc: { type: datetime, required: true }
       extra_steps: { type: array<object>, required: false, default: [] }
+
+  BiomarkerRecord:
+    layer: lineage_feature_store
+    table: biomarker_features
+    primary_key: biomarker_id
+    foreign_keys:
+      stream_id: RecordingStream.stream_id
+      session_id: Session.session_id
+      subject_id: Subject.subject_id
+    description: "Versioned longitudinal neurophysiological biomarkers (bandpower, ERD/ERS, BSI, CMC)."
+    fields:
+      biomarker_id: { type: string, required: true }
+      stream_id: { type: string, required: true }
+      subject_id: { type: string, required: true }
+      session_id: { type: string, required: true }
+      derived_pipeline: { type: string, required: false }
+      feature_version: { type: string, required: true, default: "1.0.0" }
+      rel_delta: { type: float, required: false, ge: 0.0, le: 1.0 }
+      rel_theta: { type: float, required: false, ge: 0.0, le: 1.0 }
+      rel_alpha_mu: { type: float, required: false, ge: 0.0, le: 1.0 }
+      rel_beta: { type: float, required: false, ge: 0.0, le: 1.0 }
+      rel_gamma: { type: float, required: false, ge: 0.0, le: 1.0 }
+      erd_mu_pct: { type: float, required: false, description: "Mu (8-13 Hz) ERD/ERS % vs REST baseline." }
+      erd_beta_pct: { type: float, required: false, description: "Beta (13-30 Hz) ERD/ERS % vs REST baseline." }
+      bsi_1_30hz: { type: float, required: false, ge: 0.0, le: 1.0, description: "Brain Symmetry Index (1-30 Hz)." }
+      cmc_beta_max: { type: float, required: false, ge: 0.0, le: 1.0, description: "Peak beta (15-30 Hz) EEG-sEMG coherence." }
+      computed_at_utc: { type: datetime, required: true }
+      extra_metrics: { type: object, required: false, default: {} }

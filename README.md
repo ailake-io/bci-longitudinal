@@ -91,13 +91,25 @@ uv run bci-lake ingest-xdf \
   --session-id ses-002
 ```
 
-### 4. Inspecionar resumo, consultar escalas clínicas e subir API REST
+### 4. Biomarcadores Neurofisiológicos (ERD/ERS, BSI, CMC), Benchmark EEGNet e API REST
 
 ```bash
-uv run bci-lake summary ./data/demo_lakehouse
-uv run bci-lake query ./data/demo_lakehouse --min-lems 15 --etiology SCI_TRAUMATIC
-uv run bci-lake serve ./data/demo_lakehouse --port 8000
+# Gerar coorte multimodal (EEG 250 Hz + sEMG 1000 Hz + VR_POSE 50 Hz)
+uv run bci-lake demo --output ./data/demo_mm --multimodal
+
+# Extrair Feature Store de biomarcadores e correlacionar com escalas clínicas
+uv run bci-lake biomarkers ./data/demo_mm
+
+# Rodar benchmark PyTorch EEGNet (subject_strict ou temporal_forward)
+uv run bci-lake benchmark ./data/demo_mm --split-mode temporal_forward --epochs 6
+
+# Inspecionar resumo, consultar escalas clínicas e subir API REST
+uv run bci-lake summary ./data/demo_mm
+uv run bci-lake query ./data/demo_mm --min-lems 15 --etiology SCI_TRAUMATIC
+uv run bci-lake serve ./data/demo_mm --port 8000
 ```
+
+Veja também o script completo executável em [`examples/benchmark_eegnet_longitudinal.py`](examples/benchmark_eegnet_longitudinal.py).
 
 ---
 

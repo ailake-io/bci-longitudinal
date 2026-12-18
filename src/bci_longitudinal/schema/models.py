@@ -341,6 +341,35 @@ class DerivedDataset(_ContractModel):
         return self
 
 
+class BiomarkerRecord(_ContractModel):
+    """Versioned neurophysiological biomarker vector stored in the Feature Store."""
+
+    biomarker_id: str = Field(..., min_length=1)
+    stream_id: str = Field(..., min_length=1)
+    subject_id: str = Field(..., pattern=r"^sub-[A-Za-z0-9_-]+$")
+    session_id: str = Field(..., pattern=r"^ses-[A-Za-z0-9_-]+$")
+    derived_pipeline: str | None = None
+    feature_version: str = Field(default="1.0.0", min_length=1)
+    rel_delta: float | None = Field(default=None, ge=0.0, le=1.0)
+    rel_theta: float | None = Field(default=None, ge=0.0, le=1.0)
+    rel_alpha_mu: float | None = Field(default=None, ge=0.0, le=1.0)
+    rel_beta: float | None = Field(default=None, ge=0.0, le=1.0)
+    rel_gamma: float | None = Field(default=None, ge=0.0, le=1.0)
+    erd_mu_pct: float | None = None
+    erd_beta_pct: float | None = None
+    bsi_1_30hz: float | None = Field(default=None, ge=0.0, le=1.0)
+    cmc_beta_max: float | None = Field(default=None, ge=0.0, le=1.0)
+    computed_at_utc: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    extra_metrics: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("computed_at_utc")
+    @classmethod
+    def _ensure_tz_utc(cls, dt: datetime) -> datetime:
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+
+
 def export_json_schemas() -> dict[str, dict[str, Any]]:
     """Export JSON Schema (draft 2020-12) definitions for all core entities."""
     models: list[type[BaseModel]] = [
@@ -352,5 +381,6 @@ def export_json_schemas() -> dict[str, dict[str, Any]]:
         EventMarker,
         PreprocessingConfig,
         DerivedDataset,
+        BiomarkerRecord,
     ]
     return {model.__name__: model.model_json_schema() for model in models}

@@ -7,10 +7,12 @@ from pathlib import Path
 
 import typer
 
+from bci_longitudinal.biomarkers.features import BiomarkerExtractor
 from bci_longitudinal.ingestion.edf_ingestor import ingest_clinical_csv, ingest_edf_recording
 from bci_longitudinal.ingestion.physionet import fetch_physionet_eegmmi
 from bci_longitudinal.ingestion.synthetic import generate_synthetic_lakehouse
 from bci_longitudinal.ingestion.xdf_ingestor import ingest_xdf_recording
+from bci_longitudinal.ml.benchmark import run_eegnet_benchmark
 from bci_longitudinal.privacy.deidentify import deidentify_edf
 from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
@@ -37,6 +39,7 @@ def demo(
     duration_sec: float = typer.Option(30.0, "--duration-sec", min=4.0),
     sampling_rate_hz: float = typer.Option(250.0, "--fs", min=50.0),
     seed: int = typer.Option(42, "--seed"),
+    multimodal: bool = typer.Option(False, "--multimodal", help="Also generate sEMG + VR_POSE."),
 ) -> None:
     """Generate a synthetic longitudinal Lakehouse (real EDF+ files + clinical CSV + VR/FES)."""
     res = generate_synthetic_lakehouse(
@@ -46,6 +49,7 @@ def demo(
         duration_sec=duration_sec,
         sampling_rate_hz=sampling_rate_hz,
         seed=seed,
+        include_multimodal=multimodal,
     )
     typer.echo(
         json.dumps(
@@ -344,6 +348,64 @@ def deidentify_edf_cmd(
         date_shift_days=date_shift_days,
     )
     typer.echo(receipt.model_dump_json(indent=2))
+
+
+@app.command()
+def biomarkers(
+    lakehouse_dir: Path = typer.Argument(...),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+    correlate: bool = typer.Option(True, "--correlate/--no-correlate"),
+) -> None:
+    """Extract neurophysiological biomarkers (Bandpower, ERD/ERS, BSI, CMC) to Feature Store."""
+    lake = BCILakehouse(lakehouse_dir)
+    extractor = BiomarkerExtractor()
+    records = extractor.materialize_biomarkers(lake, derived_pipeline=derived_pipeline)
+    payload: dict[str, object] = {
+        "n_materialized": len(records),
+        "derived_pipeline": derived_pipeline,
+    }
+    if correlate:
+        _joined, correlations = extractor.correlate_with_clinical_scales(
+            lake, derived_pipeline=derived_pipeline
+        )
+        payload["clinical_correlations"] = correlations
+    typer.echo(json.dumps(payload, indent=2))
+
+
+@app.command()
+def benchmark(
+    lakehouse_dir: Path = typer.Argument(...),
+    split_mode: str = typer.Option(
+        "subject_strict",
+        "--split-mode",
+        help="Either 'subject_strict' or 'temporal_forward'.",
+    ),
+    labels: str = typer.Option(
+        "MI_LEFT_HAND,MI_RIGHT_HAND,GAIT_IMAGERY,REST",
+        "--labels",
+    ),
+    window_sec: float = typer.Option(2.0, "--window-sec"),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+    epochs: int = typer.Option(5, "--epochs", min=1),
+    batch_size: int = typer.Option(16, "--batch-size", min=1),
+    qc_filter: bool = typer.Option(False, "--qc-filter"),
+) -> None:
+    """Run a reproducible zero-leakage PyTorch EEGNet longitudinal benchmark."""
+    if split_mode not in {"subject_strict", "temporal_forward"}:
+        raise typer.BadParameter("split_mode must be 'subject_strict' or 'temporal_forward'")
+    lake = BCILakehouse(lakehouse_dir)
+    label_list = [lbl.strip() for lbl in labels.split(",") if lbl.strip()]
+    res = run_eegnet_benchmark(
+        lakehouse=lake,
+        event_labels=label_list,
+        window_sec=window_sec,
+        split_mode=split_mode,  # type: ignore[arg-type]
+        derived_pipeline=derived_pipeline,
+        qc_filter=qc_filter,
+        epochs=epochs,
+        batch_size=batch_size,
+    )
+    typer.echo(res.model_dump_json(indent=2))
 
 
 @app.command()

@@ -17,7 +17,9 @@ from bci_longitudinal.schema.models import (
     EventMarker,
     InterventionParams,
     InterventionType,
+    RecordingStream,
     SignalModality,
+    SpatialReference,
 )
 from bci_longitudinal.storage.lakehouse import BCILakehouse
 
@@ -95,6 +97,7 @@ def generate_synthetic_lakehouse(
     duration_sec: float = 30.0,
     sampling_rate_hz: float = 250.0,
     seed: int = 42,
+    include_multimodal: bool = False,
 ) -> SyntheticDatasetResult:
     """Create a realistic longitudinal BCI neurorehabilitation Lakehouse from scratch.
 
@@ -287,6 +290,73 @@ def generate_synthetic_lakehouse(
             n_sessions += 1
             n_streams += 1
             n_edf_events += res.n_events_ingested
+
+            # Optionally add synchronized 1000 Hz sEMG and 50 Hz VR_POSE streams
+            if include_multimodal:
+                semg_fs = 1000.0
+                n_semg_samples = int(round(duration_sec * semg_fs))
+                t_emg = np.arange(n_semg_samples, dtype=np.float64) / semg_fs
+                # Beta-coupled carrier envelope for realistic EEG-sEMG coherence
+                beta_env = 1.0 + 0.4 * np.sin(2 * np.pi * 20.0 * t_emg)
+                semg_arr = (
+                    rng.normal(0.0, 25.0, size=(4, n_semg_samples)) * beta_env
+                ).astype(np.float32)
+                semg_id = f"str-{subject_id}-{session_id}-semg"
+                lakehouse.write_raw_signal(
+                    stream=RecordingStream(
+                        stream_id=semg_id,
+                        subject_id=subject_id,
+                        session_id=session_id,
+                        modality=SignalModality.SEMG,
+                        sampling_rate_hz=semg_fs,
+                        n_channels=4,
+                        n_samples=n_semg_samples,
+                        duration_sec=duration_sec,
+                        channel_names=["TA_L", "TA_R", "RF_L", "RF_R"],
+                        channel_units=["uV", "uV", "uV", "uV"],
+                        start_timestamp_utc=session_dt,
+                        zarr_path=f"{subject_id}/{session_id}/{semg_id}",
+                        hardware_device="Delsys-Trigno",
+                        reference_scheme=SpatialReference.BIPOLAR,
+                    ),
+                    data=semg_arr,
+                    overwrite=True,
+                )
+                n_streams += 1
+
+                vr_fs = 50.0
+                n_vr_samples = int(round(duration_sec * vr_fs))
+                t_vr = np.arange(n_vr_samples, dtype=np.float64) / vr_fs
+                vr_arr = np.vstack(
+                    [
+                        0.1 * np.sin(2 * np.pi * 0.5 * t_vr),
+                        0.05 * np.cos(2 * np.pi * 0.5 * t_vr),
+                        1.65 + 0.02 * np.sin(2 * np.pi * 1.0 * t_vr),
+                        rng.normal(0.0, 0.01, size=(3, n_vr_samples)),
+                    ]
+                ).astype(np.float32)
+                vr_id = f"str-{subject_id}-{session_id}-vr_pose"
+                lakehouse.write_raw_signal(
+                    stream=RecordingStream(
+                        stream_id=vr_id,
+                        subject_id=subject_id,
+                        session_id=session_id,
+                        modality=SignalModality.VR_POSE,
+                        sampling_rate_hz=vr_fs,
+                        n_channels=6,
+                        n_samples=n_vr_samples,
+                        duration_sec=duration_sec,
+                        channel_names=["pos_x", "pos_y", "pos_z", "roll", "pitch", "yaw"],
+                        channel_units=["m", "m", "m", "rad", "rad", "rad"],
+                        start_timestamp_utc=session_dt,
+                        zarr_path=f"{subject_id}/{session_id}/{vr_id}",
+                        hardware_device="Meta-Quest-LSL",
+                        reference_scheme=SpatialReference.RAW,
+                    ),
+                    data=vr_arr,
+                    overwrite=True,
+                )
+                n_streams += 1
 
             # Add synchronized VR & FES / Exoskeleton intervention parameters
             all_interventions.append(
