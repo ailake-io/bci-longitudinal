@@ -11,6 +11,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from bci_longitudinal.ml.splits import SubjectStrictSplitter, assert_no_subject_leakage
+from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.storage.lakehouse import BCILakehouse
 
@@ -117,10 +118,13 @@ def create_dataloaders(
     channel_indices: list[int] | None = None,
     normalize: Literal["none", "zscore"] = "none",
     shuffle_train: bool = True,
+    qc_filter: bool = False,
+    qc_thresholds: QCThresholds | None = None,
 ) -> dict[str, DataLoader[dict[str, Any]]]:
     """Query windows by clinical criteria and return subject-strict PyTorch DataLoaders.
 
     Guarantees zero ``subject_id`` overlap across ``train``, ``val``, and ``test``.
+    When ``qc_filter=True``, automatically drops windows that fail automated Signal QC.
     """
     engine = LakehouseQueryEngine(lakehouse)
     window_index = engine.build_window_index(
@@ -131,6 +135,14 @@ def create_dataloaders(
         event_labels=event_labels,
         event_offset_sec=event_offset_sec,
     )
+
+    if qc_filter and not window_index.is_empty():
+        qc_engine = SignalQCEngine(thresholds=qc_thresholds)
+        window_index = qc_engine.filter_window_index(
+            lakehouse=lakehouse,
+            window_index=window_index,
+            drop_failed=True,
+        )
 
     active_splitter = splitter or SubjectStrictSplitter()
     split_frames = active_splitter.split(window_index)

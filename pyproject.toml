@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bci-longitudinal"
-version = "0.1.0"
+version = "0.2.0"
 description = "Open longitudinal schema specification and lightweight Lakehouse engine (Zarr v3 + Parquet + DuckDB/Polars) for clinical BCI neurorehabilitation."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -46,13 +46,19 @@ api = [
     "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
 ]
+mne = [
+    "mne>=1.8.0",
+]
+xdf = [
+    "pyxdf>=1.16.0",
+]
 dev = [
     "pytest>=8.3.0",
     "httpx>=0.27.0",
     "ruff>=0.8.0",
 ]
 all = [
-    "bci-longitudinal[ml,api,dev]",
+    "bci-longitudinal[ml,api,mne,xdf,dev]",
 ]
 
 [project.scripts]
@@ -90,8 +96,10 @@ dev = [
     "torch>=2.5.0",
     "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
+    "mne>=1.8.0",
+    "pyxdf>=1.16.0",
     "pytest>=8.3.0",
-    "httpx>=0.27.0",
+    "httpx>=0.29.0",
     "ruff>=0.8.0",
 ]
 

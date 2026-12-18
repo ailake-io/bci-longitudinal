@@ -8,6 +8,7 @@ from typing import Any
 import polars as pl
 from fastapi import FastAPI, HTTPException, Query
 
+from bci_longitudinal.qc.engine import SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.schema.models import SCHEMA_VERSION, export_json_schemas
 from bci_longitudinal.storage.lakehouse import BCILakehouse
@@ -155,5 +156,21 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
         if include_samples:
             payload["samples"] = arr.tolist()
         return payload
+
+    @app.get("/streams/{stream_id}/qc")
+    def get_stream_qc(
+        stream_id: str,
+        derived_pipeline: str | None = None,
+    ) -> dict[str, Any]:
+        qc = SignalQCEngine()
+        try:
+            report = qc.evaluate_stream(
+                lakehouse=lakehouse,
+                stream_id=stream_id,
+                derived_pipeline=derived_pipeline,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return report.model_dump(mode="json")
 
     return app

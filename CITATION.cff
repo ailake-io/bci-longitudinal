@@ -8,7 +8,7 @@ authors:
 repository-code: "https://github.com/ailake-io/bci-longitudinal"
 url: "https://github.com/ailake-io/bci-longitudinal"
 license: MIT
-version: "0.1.0"
+version: "0.2.0"
 date-released: "2026-12-18"
 keywords:
   - brain-computer-interface
