@@ -2,17 +2,36 @@
 
 from bci_longitudinal.ingestion import (
     IngestionResult,
+    PhysioNetFetchResult,
     SyntheticDatasetResult,
+    XDFIngestionResult,
+    fetch_physionet_eegmmi,
     generate_synthetic_lakehouse,
     ingest_clinical_csv,
     ingest_edf_recording,
+    ingest_xdf_recording,
+    write_synthetic_xdf,
 )
+from bci_longitudinal.interop import to_mne_epochs, to_mne_raw
 from bci_longitudinal.ml import (
     DataLeakageError,
     LongitudinalWindowDataset,
     SubjectStrictSplitter,
     assert_no_subject_leakage,
     create_dataloaders,
+)
+from bci_longitudinal.privacy import (
+    DeidentificationReceipt,
+    compute_subject_date_shift_days,
+    deidentify_edf,
+    pseudonymize_subject_id,
+)
+from bci_longitudinal.qc import (
+    ChannelQC,
+    QCThresholds,
+    SignalQCEngine,
+    StreamQCReport,
+    WindowQCResult,
 )
 from bci_longitudinal.query import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.schema import (
@@ -37,16 +56,18 @@ from bci_longitudinal.schema import (
 )
 from bci_longitudinal.storage import BCILakehouse, SignalZarrStore
 
-__version__ = SCHEMA_VERSION
+__version__ = "0.2.0"
 
 __all__ = [
     "SCHEMA_VERSION",
     "AISGrade",
     "BCILakehouse",
     "BiologicalSex",
+    "ChannelQC",
     "ClinicalAssessment",
     "ClinicalFilter",
     "DataLeakageError",
+    "DeidentificationReceipt",
     "DerivedDataset",
     "Etiology",
     "EventDomain",
@@ -56,20 +77,34 @@ __all__ = [
     "InterventionType",
     "LakehouseQueryEngine",
     "LongitudinalWindowDataset",
+    "PhysioNetFetchResult",
     "PreprocessingConfig",
+    "QCThresholds",
     "RecordingStream",
     "Session",
     "SignalModality",
+    "SignalQCEngine",
     "SignalZarrStore",
     "SpatialReference",
     "SplitPartition",
+    "StreamQCReport",
     "Subject",
     "SubjectStrictSplitter",
     "SyntheticDatasetResult",
+    "WindowQCResult",
+    "XDFIngestionResult",
     "assert_no_subject_leakage",
+    "compute_subject_date_shift_days",
     "create_dataloaders",
+    "deidentify_edf",
     "export_json_schemas",
+    "fetch_physionet_eegmmi",
     "generate_synthetic_lakehouse",
     "ingest_clinical_csv",
     "ingest_edf_recording",
+    "ingest_xdf_recording",
+    "pseudonymize_subject_id",
+    "to_mne_epochs",
+    "to_mne_raw",
+    "write_synthetic_xdf",
 ]

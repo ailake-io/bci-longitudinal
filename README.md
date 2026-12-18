@@ -54,33 +54,48 @@ uv sync --python 3.12
 
 ## Início Rápido (CLI)
 
-### 1. Gerar um Lakehouse longitudinal sintético (EDF + CSV clínico + VR/FES)
+### 1. Testar com dados reais humanos de 64 canais (PhysioNet EEGMMI v1.0.0)
+
+Não tem dados clínicos próprios? Baixe e ingira gravações reais de EEG de 64 canais do PhysioNet em 1 comando:
+
+```bash
+uv run bci-lake fetch-physionet --output ./data/physionet_lakehouse --subjects 1,2,3 --runs 4,8,12
+uv run bci-lake qc ./data/physionet_lakehouse --html-out ./data/qc_report.html
+```
+
+### 2. Ou gerar um Lakehouse longitudinal sintético (EDF + CSV clínico + VR/FES)
 
 ```bash
 uv run bci-lake demo --output ./data/demo_lakehouse --subjects 6 --sessions-per-subject 4
 ```
 
-### 2. Inspecionar resumo longitudinal e testar consulta filtrada por escala clínica
+### 3. Ingerir arquivos reais EDF/BDF ou XDF (Lab Streaming Layer / LSL) + Anonimização LGPD/HIPAA
+
+```bash
+# Remover PII e aplicar date-shifting determinístico antes da ingestão
+uv run bci-lake deidentify-edf --input ./raw/paciente.edf --output ./clean/sub_anon.edf --salt "lab-secret"
+
+# Ingerir EDF/BDF + CSV clínico
+uv run bci-lake ingest-edf \
+  --lakehouse ./data/meu_lakehouse \
+  --edf ./clean/sub_anon.edf \
+  --clinical-csv ./caminho/clinico.csv \
+  --subject-id sub-001 \
+  --session-id ses-001
+
+# Ingerir gravação multimodal XDF (LSL: EEG + sEMG + marcadores VR/FES)
+uv run bci-lake ingest-xdf \
+  --lakehouse ./data/meu_lakehouse \
+  --xdf ./caminho/sessao_vr.xdf \
+  --subject-id sub-001 \
+  --session-id ses-002
+```
+
+### 4. Inspecionar resumo, consultar escalas clínicas e subir API REST
 
 ```bash
 uv run bci-lake summary ./data/demo_lakehouse
 uv run bci-lake query ./data/demo_lakehouse --min-lems 15 --etiology SCI_TRAUMATIC
-```
-
-### 3. Ingerir um arquivo EDF/BDF real + CSV clínico
-
-```bash
-uv run bci-lake ingest-edf \
-  --lakehouse ./data/meu_lakehouse \
-  --edf ./caminho/gravacao.edf \
-  --clinical-csv ./caminho/clinico.csv \
-  --subject-id sub-001 \
-  --session-id ses-001
-```
-
-### 4. Subir API REST (FastAPI) opcional para notebooks/dashboards
-
-```bash
 uv run bci-lake serve ./data/demo_lakehouse --port 8000
 ```
 

@@ -8,7 +8,11 @@ from pathlib import Path
 import typer
 
 from bci_longitudinal.ingestion.edf_ingestor import ingest_clinical_csv, ingest_edf_recording
+from bci_longitudinal.ingestion.physionet import fetch_physionet_eegmmi
 from bci_longitudinal.ingestion.synthetic import generate_synthetic_lakehouse
+from bci_longitudinal.ingestion.xdf_ingestor import ingest_xdf_recording
+from bci_longitudinal.privacy.deidentify import deidentify_edf
+from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
 from bci_longitudinal.schema.models import (
     PreprocessingConfig,
@@ -205,6 +209,141 @@ def export_schema_cmd(
         typer.echo(f"Wrote JSON schemas to {output}")
     else:
         typer.echo(rendered)
+
+
+@app.command("fetch-physionet")
+def fetch_physionet_cmd(
+    output: Path = typer.Option(Path("./data/physionet_lakehouse"), "--output", "-o"),
+    subjects: str = typer.Option("1,2,3", "--subjects", help="Comma-separated IDs (1..109)."),
+    runs: str = typer.Option("4,8,12", "--runs", help="Comma-separated run numbers (1..14)."),
+    cache_dir: Path | None = typer.Option(None, "--cache-dir"),
+    simulate_clinical: bool = typer.Option(
+        True, "--simulate-clinical/--no-simulate-clinical"
+    ),
+) -> None:
+    """Download real 64-ch human EEG from PhysioNet EEGMMI v1.0.0 into a Lakehouse."""
+    subj_list = [int(s.strip()) for s in subjects.split(",") if s.strip()]
+    run_list = [int(r.strip()) for r in runs.split(",") if r.strip()]
+    res = fetch_physionet_eegmmi(
+        output_dir=output,
+        subjects=subj_list,
+        runs=run_list,
+        cache_dir=cache_dir,
+        simulate_longitudinal_clinical=simulate_clinical,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "lakehouse_dir": str(res.lakehouse_dir),
+                "cache_dir": str(res.cache_dir),
+                "subjects": res.subjects,
+                "runs": res.runs,
+                "streams": res.n_streams,
+                "events": res.n_events,
+                "assessments": res.n_assessments,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command("ingest-xdf")
+def ingest_xdf_cmd(
+    lakehouse: Path = typer.Option(..., "--lakehouse", "-l"),
+    xdf: Path = typer.Option(..., "--xdf", "-x"),
+    subject_id: str = typer.Option(..., "--subject-id"),
+    session_id: str = typer.Option(..., "--session-id"),
+    session_index: int = typer.Option(1, "--session-index"),
+    protocol_phase: str = typer.Option("multimodal_lsl_bci", "--phase"),
+    overwrite: bool = typer.Option(False, "--overwrite"),
+) -> None:
+    """Ingest a multimodal Lab Streaming Layer (.xdf) recording into Zarr v3 + Parquet."""
+    lake = BCILakehouse(lakehouse)
+    res = ingest_xdf_recording(
+        lakehouse=lake,
+        xdf_path=xdf,
+        subject_id=subject_id,
+        session_id=session_id,
+        session_index=session_index,
+        protocol_phase=protocol_phase,
+        overwrite=overwrite,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "session_id": res.session.session_id,
+                "streams": [
+                    {
+                        "stream_id": st.stream_id,
+                        "modality": str(st.modality),
+                        "shape": [st.n_channels, st.n_samples],
+                        "sampling_rate_hz": st.sampling_rate_hz,
+                    }
+                    for st in res.streams
+                ],
+                "events_ingested": res.n_events_ingested,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command()
+def qc(
+    lakehouse_dir: Path = typer.Argument(...),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+    max_amp_uv: float = typer.Option(500.0, "--max-amp-uv"),
+    min_std_uv: float = typer.Option(0.25, "--min-std-uv"),
+    html_out: Path | None = typer.Option(None, "--html-out"),
+    json_out: Path | None = typer.Option(None, "--json-out"),
+) -> None:
+    """Run automated Signal Quality Control across all Lakehouse streams."""
+    lake = BCILakehouse(lakehouse_dir)
+    engine = SignalQCEngine(
+        thresholds=QCThresholds(
+            max_abs_amplitude_uv=max_amp_uv,
+            min_channel_std_uv=min_std_uv,
+        )
+    )
+    reports = engine.evaluate_all_streams(lake, derived_pipeline=derived_pipeline)
+    summary_payload = [
+        {
+            "stream_id": r.stream_id,
+            "subject_id": r.subject_id,
+            "qc_passed": r.qc_passed,
+            "qc_score": r.qc_score,
+            "bad_channels": r.bad_channels,
+        }
+        for r in reports
+    ]
+    if html_out is not None:
+        engine.export_report_html(reports, html_out)
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(
+            json.dumps([r.model_dump(mode="json") for r in reports], indent=2) + "\n",
+            encoding="utf-8",
+        )
+    typer.echo(json.dumps(summary_payload, indent=2))
+
+
+@app.command("deidentify-edf")
+def deidentify_edf_cmd(
+    input_edf: Path = typer.Option(..., "--input", "-i"),
+    output_edf: Path = typer.Option(..., "--output", "-o"),
+    pseudonym: str | None = typer.Option(None, "--pseudonym"),
+    salt: str | None = typer.Option(None, "--salt"),
+    date_shift_days: int | None = typer.Option(None, "--date-shift-days"),
+) -> None:
+    """Strip PII from EDF/EDF+ headers and apply deterministic date shifting (LGPD/HIPAA)."""
+    receipt = deidentify_edf(
+        input_path=input_edf,
+        output_path=output_edf,
+        pseudonym=pseudonym,
+        salt=salt,
+        date_shift_days=date_shift_days,
+    )
+    typer.echo(receipt.model_dump_json(indent=2))
 
 
 @app.command()
