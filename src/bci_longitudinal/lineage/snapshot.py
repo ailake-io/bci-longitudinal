@@ -78,9 +78,9 @@ def create_dataset_snapshot(
 
     table_hashes: dict[str, str] = {}
     for table_name in sorted(TABLE_SCHEMAS):
-        p = lakehouse.table_path(table_name)
-        if p.exists():
-            table_hashes[table_name] = _file_sha256(p)
+        raw = lakehouse.read_table_bytes(table_name)
+        if raw is not None:
+            table_hashes[table_name] = hashlib.sha256(raw).hexdigest()
 
     # Canonical payload excludes wall-clock timestamps and local path so hash is portable
     canonical_payload = {

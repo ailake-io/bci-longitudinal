@@ -79,9 +79,17 @@ from bci_longitudinal.schema import (
     Subject,
     export_json_schemas,
 )
-from bci_longitudinal.storage import BCILakehouse, SignalZarrStore, StorageDType
+from bci_longitudinal.storage import (
+    BCILakehouse,
+    SignalZarrStore,
+    SQLDialect,
+    SQLSyncResult,
+    StorageDType,
+    generate_sql_ddl,
+    sync_lakehouse_to_sql,
+)
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 __all__ = [
     "SCHEMA_VERSION",
@@ -118,6 +126,8 @@ __all__ = [
     "SignalModality",
     "SignalQCEngine",
     "SignalZarrStore",
+    "SQLDialect",
+    "SQLSyncResult",
     "SpatialReference",
     "SplitPartition",
     "StorageDType",
@@ -144,6 +154,7 @@ __all__ = [
     "export_to_bids_eeg",
     "fetch_liu2024_stroke",
     "fetch_physionet_eegmmi",
+    "generate_sql_ddl",
     "generate_synthetic_lakehouse",
     "ingest_clinical_csv",
     "ingest_edf_recording",
@@ -151,6 +162,7 @@ __all__ = [
     "ingest_xdf_recording",
     "pseudonymize_subject_id",
     "run_eegnet_benchmark",
+    "sync_lakehouse_to_sql",
     "to_mne_epochs",
     "to_mne_raw",
     "write_synthetic_xdf",

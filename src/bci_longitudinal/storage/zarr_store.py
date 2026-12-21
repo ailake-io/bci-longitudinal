@@ -1,4 +1,4 @@
-"""Zarr v3 signal store with LRU handle caching, sharding, Blosc2, and optional int16 encoding."""
+"""Zarr v3 signal store supporting Local, Memory, and Cloud (S3/MinIO/GCS via fsspec)."""
 
 from __future__ import annotations
 
@@ -11,24 +11,56 @@ from typing import Any, Literal
 import numpy as np
 import zarr
 from zarr.codecs import BloscCodec
+from zarr.storage import FsspecStore, LocalStore, MemoryStore, StoreLike
 
 StorageDType = Literal["float32", "int16"]
+
+
+def _is_remote_uri(target: str | Path) -> bool:
+    return isinstance(target, str) and "://" in target and not target.startswith("file://")
 
 
 class SignalZarrStore:
     """Manages a Zarr v3 hierarchy for immutable raw or derived electrophysiology arrays.
 
+    Supports local directories as well as remote object stores (``s3://``, ``gs://``,
+    ``abfs://``, ``memory://``) via Zarr v3 ``FsspecStore`` / ``MemoryStore``.
+
     Arrays are stored with shape ``(n_channels, n_samples)`` in either ``float32`` or
     CF/NetCDF-style affine-quantized ``int16`` (with per-channel ``scale_factor`` and
     ``add_offset`` stored in Zarr attributes, transparently dequantized to ``float32`` on read).
-
-    An internal thread-safe LRU cache of open ``zarr.Array`` handles eliminates repeated
-    metadata reads across multi-epoch PyTorch DataLoader iterations.
     """
 
-    def __init__(self, store_path: str | Path, handle_cache_size: int = 256) -> None:
-        self.store_path = Path(store_path)
-        self.store_path.mkdir(parents=True, exist_ok=True)
+    def __init__(
+        self,
+        store_path: str | Path,
+        handle_cache_size: int = 256,
+        storage_options: dict[str, Any] | None = None,
+    ) -> None:
+        self.storage_options = dict(storage_options or {})
+        self._is_remote = _is_remote_uri(store_path)
+
+        if self._is_remote:
+            assert isinstance(store_path, str)
+            self.store_uri = store_path.rstrip("/")
+            self.store_path: Path | str = self.store_uri
+            if self.store_uri.startswith("memory://"):
+                self._zarr_store: StoreLike = MemoryStore()
+            else:
+                self._zarr_store = FsspecStore.from_url(
+                    self.store_uri,
+                    storage_options=self.storage_options or None,
+                )
+        else:
+            raw_str = str(store_path)
+            if raw_str.startswith("file://"):
+                raw_str = raw_str[len("file://") :]
+            local_path = Path(raw_str)
+            local_path.mkdir(parents=True, exist_ok=True)
+            self.store_path = local_path
+            self.store_uri = str(local_path)
+            self._zarr_store = LocalStore(local_path)
+
         self._handle_cache_size = max(1, handle_cache_size)
         self._lock = threading.RLock()
         self._root_ro: zarr.Group | None = None
@@ -36,7 +68,7 @@ class SignalZarrStore:
             str, tuple[zarr.Array, np.ndarray | None, np.ndarray | None]
         ] = OrderedDict()
         # Ensure root Zarr v3 group exists
-        zarr.open_group(self.store_path, mode="a")
+        zarr.open_group(self._zarr_store, mode="a")
 
     def clear_cache(self) -> None:
         """Clear cached read-only Zarr group and array handles."""
@@ -46,7 +78,7 @@ class SignalZarrStore:
 
     def _get_ro_root(self) -> zarr.Group:
         if self._root_ro is None:
-            self._root_ro = zarr.open_group(self.store_path, mode="r")
+            self._root_ro = zarr.open_group(self._zarr_store, mode="r")
         return self._root_ro
 
     @staticmethod
@@ -107,7 +139,7 @@ class SignalZarrStore:
         else:
             raise ValueError(f"Unsupported storage_dtype: '{storage_dtype}'")
 
-        root = zarr.open_group(self.store_path, mode="a")
+        root = zarr.open_group(self._zarr_store, mode="a")
         clean_path = zarr_path.strip("/")
 
         compressor = BloscCodec(cname="zstd", clevel=3, shuffle="bitshuffle")
@@ -126,7 +158,6 @@ class SignalZarrStore:
         if quant_meta is not None:
             z_arr.attrs["quantization"] = quant_meta
 
-        # Invalidate cached handle for this path
         with self._lock:
             self._array_cache.pop(clean_path, None)
             self._root_ro = None
@@ -166,6 +197,17 @@ class SignalZarrStore:
         """Open (or return cached) an existing Zarr v3 array in read-only mode."""
         arr, _, _ = self._get_cached_array(zarr_path)
         return arr
+
+    def update_attrs(self, zarr_path: str, updates: dict[str, Any]) -> None:
+        """Update attributes on an existing Zarr v3 array and invalidate cached metadata."""
+        clean_path = zarr_path.strip("/")
+        root = zarr.open_group(self._zarr_store, mode="a")
+        arr = root[clean_path]
+        for k, v in updates.items():
+            arr.attrs[k] = v
+        with self._lock:
+            self._array_cache.pop(clean_path, None)
+            self._root_ro = None
 
     def read_window(
         self,

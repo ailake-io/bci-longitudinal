@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import typer
@@ -26,6 +27,7 @@ from bci_longitudinal.schema.models import (
     export_json_schemas,
 )
 from bci_longitudinal.storage.lakehouse import BCILakehouse
+from bci_longitudinal.storage.sql_sync import generate_sql_ddl, sync_lakehouse_to_sql
 
 app = typer.Typer(
     name="bci-lake",
@@ -503,18 +505,63 @@ def snapshot(
     typer.echo(snap.model_dump_json(indent=2))
 
 
+@app.command("export-ddl")
+def export_ddl_cmd(
+    dialect: str = typer.Option("postgres", "--dialect", "-d", help="postgres or sqlite"),
+    output: Path | None = typer.Option(None, "--output", "-o"),
+) -> None:
+    """Export relational SQL DDL (PostgreSQL or SQLite) for all 8 Lakehouse metadata tables."""
+    if dialect not in {"postgres", "sqlite"}:
+        raise typer.BadParameter("dialect must be 'postgres' or 'sqlite'")
+    ddl = generate_sql_ddl(dialect=dialect)  # type: ignore[arg-type]
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(ddl, encoding="utf-8")
+        typer.echo(f"Wrote {dialect} DDL to {output}")
+    else:
+        typer.echo(ddl)
+
+
+@app.command("sync-sql")
+def sync_sql_cmd(
+    lakehouse_dir: str = typer.Argument(..., help="Local path or cloud URI (e.g. s3://...)"),
+    uri: str = typer.Option(..., "--uri", help="sqlite:///path.db or postgresql://..."),
+) -> None:
+    """Idempotently sync Lakehouse Parquet metadata tables to SQLite or PostgreSQL."""
+    lake = BCILakehouse(lakehouse_dir)
+    res = sync_lakehouse_to_sql(lake, connection_uri=uri)
+    typer.echo(
+        json.dumps(
+            {
+                "dialect": res.dialect,
+                "target": res.target,
+                "total_rows": res.total_rows,
+                "rows_synced": res.rows_synced,
+            },
+            indent=2,
+        )
+    )
+
+
 @app.command()
 def serve(
-    lakehouse_dir: Path = typer.Argument(...),
+    lakehouse_dir: str = typer.Argument(..., help="Local path or cloud URI (e.g. s3://...)"),
     host: str = typer.Option("127.0.0.1", "--host"),
     port: int = typer.Option(8000, "--port"),
+    storage_options_json: str | None = typer.Option(
+        None,
+        "--storage-options-json",
+        help="Optional JSON dict passed to fsspec (or set BCI_STORAGE_OPTIONS_JSON).",
+    ),
 ) -> None:
-    """Run the FastAPI longitudinal query server."""
+    """Run the FastAPI longitudinal query server + Interactive Clinical Dashboard (/dashboard)."""
     import uvicorn
 
     from bci_longitudinal.api.app import create_app
 
-    api = create_app(lakehouse_dir)
+    raw_opts = storage_options_json or os.environ.get("BCI_STORAGE_OPTIONS_JSON")
+    storage_options = json.loads(raw_opts) if raw_opts else None
+    api = create_app(lakehouse_dir, storage_options=storage_options)
     uvicorn.run(api, host=host, port=port)
 
 

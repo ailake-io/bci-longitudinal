@@ -31,6 +31,7 @@ Documentação técnica detalhada:
 - [`docs/schema_specification.md`](docs/schema_specification.md) — Diagrama ER, escalas clínicas (WISCI-II, ASIA, LEMS, Fugl-Meyer) e mapeamento BIDS/NWB.
 - [`docs/data_layout.md`](docs/data_layout.md) — Layout em disco/S3, estratégia de sharding Zarr v3 e atributos `zarr.json`.
 - [`docs/benchmarks.md`](docs/benchmarks.md) — Benchmarks reais em PhysioNet EEGMMI (64 ch) e Liu et al. 2024 (50 pacientes reais de AVC agudo + NIHSS/MBI/mRS).
+- [`docs/deployment.md`](docs/deployment.md) — Dashboard Clínico (`/dashboard`), S3/MinIO (`fsspec`), sync PostgreSQL/SQLite e Docker Compose.
 - [`schemas/schema.yaml`](schemas/schema.yaml) — Especificação canônica das entidades.
 
 ---

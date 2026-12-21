@@ -352,13 +352,9 @@ def fetch_physionet_eegmmi(
                 ]
                 updated_stream = res.stream.model_copy(update={"channel_names": norm_names})
                 lake.upsert_streams([updated_stream])
-                z_arr = lake.signals_store.open_array(res.stream.zarr_path)
-                # Update Zarr attrs in read-write mode
-                import zarr
-
-                root_grp = zarr.open_group(lake.signals_store.store_path, mode="a")
-                root_grp[res.stream.zarr_path].attrs["channel_names"] = norm_names
-                _ = z_arr  # verify array exists
+                lake.signals_store.update_attrs(
+                    res.stream.zarr_path, {"channel_names": norm_names}
+                )
 
             # Remap raw PhysioNet T0/T1/T2 markers to canonical BCI task labels
             ev_df = lake.load_table("event_markers").filter(
