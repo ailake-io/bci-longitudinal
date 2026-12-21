@@ -1,0 +1,44 @@
+services:
+  bci-api:
+    build: .
+    container_name: bci-longitudinal-api
+    ports:
+      - "8000:8000"
+    environment:
+      # Point to mounted local volume OR MinIO S3 URI (s3://bci-lakehouse/prod)
+      BCI_LAKEHOUSE_URI: "${BCI_LAKEHOUSE_URI:-/data/lakehouse}"
+      BCI_STORAGE_OPTIONS_JSON: "${BCI_STORAGE_OPTIONS_JSON:-{}}"
+    volumes:
+      - ./data/demo_lakehouse:/data/lakehouse
+    depends_on:
+      - minio
+      - postgres
+
+  minio:
+    image: minio/minio:latest
+    container_name: bci-minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: "${MINIO_ROOT_USER:-bciadmin}"
+      MINIO_ROOT_PASSWORD: "${MINIO_ROOT_PASSWORD:-bcipassword123}"
+    volumes:
+      - minio_data:/data
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: bci-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-bci_clinical}"
+      POSTGRES_USER: "${POSTGRES_USER:-bci}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-bcipassword123}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  minio_data:
+  postgres_data:

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeVar
 
+import fsspec
 import numpy as np
 import polars as pl
 from pydantic import BaseModel
@@ -26,7 +28,7 @@ from bci_longitudinal.schema.models import (
     SignalModality,
     Subject,
 )
-from bci_longitudinal.storage.zarr_store import SignalZarrStore, StorageDType
+from bci_longitudinal.storage.zarr_store import SignalZarrStore, StorageDType, _is_remote_uri
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -205,44 +207,116 @@ def _model_to_row(table_name: str, model: BaseModel) -> dict[str, Any]:
 
 
 class BCILakehouse:
-    """Lightweight 4-layer BCI Longitudinal Lakehouse backed by Zarr v3 + Parquet."""
+    """Lightweight 4-layer BCI Longitudinal Lakehouse backed by Zarr v3 + Parquet.
 
-    def __init__(self, root_dir: str | Path) -> None:
-        self.root_dir = Path(root_dir)
-        self.tables_dir = self.root_dir / "tables"
-        self.tables_dir.mkdir(parents=True, exist_ok=True)
+    Works seamlessly on local directories as well as cloud object storage URIs
+    (``s3://``, ``gs://``, ``abfs://``, ``memory://``) via ``fsspec``.
+    """
 
-        self.signals_store = SignalZarrStore(self.root_dir / "signals.zarr")
-        self.derived_store = SignalZarrStore(self.root_dir / "derived.zarr")
+    def __init__(
+        self,
+        root_dir: str | Path,
+        storage_options: dict[str, Any] | None = None,
+    ) -> None:
+        self.storage_options = dict(storage_options or {})
+        self.is_remote = _is_remote_uri(root_dir)
+
+        if self.is_remote:
+            assert isinstance(root_dir, str)
+            self.root_uri = root_dir.rstrip("/")
+            self.root_dir: Path | str = self.root_uri
+            self._fs, self._fs_root = fsspec.core.url_to_fs(
+                self.root_uri, **self.storage_options
+            )
+            self._fs_root = self._fs_root.rstrip("/")
+            self._fs.makedirs(f"{self._fs_root}/tables", exist_ok=True)
+            self.tables_dir: Path | str = f"{self.root_uri}/tables"
+            signals_target: str | Path = f"{self.root_uri}/signals.zarr"
+            derived_target: str | Path = f"{self.root_uri}/derived.zarr"
+        else:
+            raw_str = str(root_dir)
+            if raw_str.startswith("file://"):
+                raw_str = raw_str[len("file://") :]
+            local_root = Path(raw_str)
+            self.root_dir = local_root
+            self.root_uri = str(local_root)
+            self._fs = None
+            self._fs_root = ""
+            self.tables_dir = local_root / "tables"
+            self.tables_dir.mkdir(parents=True, exist_ok=True)
+            signals_target = local_root / "signals.zarr"
+            derived_target = local_root / "derived.zarr"
+
+        self.signals_store = SignalZarrStore(
+            signals_target, storage_options=self.storage_options
+        )
+        self.derived_store = SignalZarrStore(
+            derived_target, storage_options=self.storage_options
+        )
         self._ensure_manifest()
 
     def _ensure_manifest(self) -> None:
-        manifest_path = self.root_dir / "lakehouse_manifest.json"
-        if not manifest_path.exists():
-            manifest = {
-                "name": "bci-longitudinal-lakehouse",
-                "schema_version": SCHEMA_VERSION,
-                "created_at_utc": datetime.now(UTC).isoformat(),
-                "storage": {
-                    "raw_signals": "signals.zarr (Zarr v3 + Sharding + Blosc2/Zstd)",
-                    "derived_signals": "derived.zarr (Zarr v3 + Sharding + Blosc2/Zstd)",
-                    "tables": "tables/*.parquet (Apache Parquet)",
-                },
-            }
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        manifest = {
+            "name": "bci-longitudinal-lakehouse",
+            "schema_version": SCHEMA_VERSION,
+            "created_at_utc": datetime.now(UTC).isoformat(),
+            "storage": {
+                "backend": "fsspec" if self.is_remote else "local",
+                "raw_signals": "signals.zarr (Zarr v3 + Sharding + Blosc2/Zstd)",
+                "derived_signals": "derived.zarr (Zarr v3 + Sharding + Blosc2/Zstd)",
+                "tables": "tables/*.parquet (Apache Parquet)",
+            },
+        }
+        payload = json.dumps(manifest, indent=2) + "\n"
+        if self.is_remote:
+            assert self._fs is not None
+            manifest_fs_path = f"{self._fs_root}/lakehouse_manifest.json"
+            if not self._fs.exists(manifest_fs_path):
+                with self._fs.open(manifest_fs_path, "wb") as f:
+                    f.write(payload.encode("utf-8"))
+        else:
+            assert isinstance(self.root_dir, Path)
+            manifest_path = self.root_dir / "lakehouse_manifest.json"
+            if not manifest_path.exists():
+                manifest_path.write_text(payload, encoding="utf-8")
 
     def table_path(self, table_name: str) -> Path:
         if table_name not in TABLE_SCHEMAS:
             raise ValueError(f"Unknown Lakehouse table: '{table_name}'")
+        if self.is_remote:
+            return Path(f"{self._fs_root}/tables/{table_name}.parquet")
+        assert isinstance(self.tables_dir, Path)
         return self.tables_dir / f"{table_name}.parquet"
+
+    def table_exists(self, table_name: str) -> bool:
+        if table_name not in TABLE_SCHEMAS:
+            raise ValueError(f"Unknown Lakehouse table: '{table_name}'")
+        if self.is_remote:
+            assert self._fs is not None
+            return bool(self._fs.exists(f"{self._fs_root}/tables/{table_name}.parquet"))
+        return self.table_path(table_name).exists()
+
+    def read_table_bytes(self, table_name: str) -> bytes | None:
+        """Read raw Parquet file bytes for hashing or cloud-agnostic inspection."""
+        if not self.table_exists(table_name):
+            return None
+        if self.is_remote:
+            assert self._fs is not None
+            with self._fs.open(f"{self._fs_root}/tables/{table_name}.parquet", "rb") as f:
+                return f.read()
+        return self.table_path(table_name).read_bytes()
 
     def load_table(self, table_name: str) -> pl.DataFrame:
         """Load a Lakehouse Parquet table into a Polars DataFrame (schema-evolution safe)."""
-        path = self.table_path(table_name)
         schema = TABLE_SCHEMAS[table_name]
-        if not path.exists():
+        if not self.table_exists(table_name):
             return pl.DataFrame(schema=schema)
-        df = pl.read_parquet(path)
+        if self.is_remote:
+            raw_bytes = self.read_table_bytes(table_name)
+            assert raw_bytes is not None
+            df = pl.read_parquet(io.BytesIO(raw_bytes))
+        else:
+            df = pl.read_parquet(self.table_path(table_name))
         missing = [
             pl.lit(None).cast(dtype).alias(col)
             for col, dtype in schema.items()
@@ -254,11 +328,12 @@ class BCILakehouse:
 
     def scan_table(self, table_name: str) -> pl.LazyFrame:
         """Return a Polars LazyFrame scanning a Lakehouse Parquet table."""
-        path = self.table_path(table_name)
         schema = TABLE_SCHEMAS[table_name]
-        if not path.exists():
+        if not self.table_exists(table_name):
             return pl.DataFrame(schema=schema).lazy()
-        return pl.scan_parquet(path)
+        if self.is_remote:
+            return self.load_table(table_name).lazy()
+        return pl.scan_parquet(self.table_path(table_name))
 
     def _upsert_records(self, table_name: str, records: Sequence[BaseModel]) -> int:
         if not records:
@@ -268,15 +343,21 @@ class BCILakehouse:
         rows = [_model_to_row(table_name, rec) for rec in records]
         new_df = pl.DataFrame(rows, schema=schema)
 
-        path = self.table_path(table_name)
-        if path.exists():
+        if self.table_exists(table_name):
             existing_df = self.load_table(table_name)
             combined = pl.concat([existing_df, new_df], how="vertical")
             combined = combined.unique(subset=[pk], keep="last", maintain_order=True)
         else:
             combined = new_df.unique(subset=[pk], keep="last", maintain_order=True)
 
-        combined.write_parquet(path, compression="zstd")
+        if self.is_remote:
+            assert self._fs is not None
+            buf = io.BytesIO()
+            combined.write_parquet(buf, compression="zstd")
+            with self._fs.open(f"{self._fs_root}/tables/{table_name}.parquet", "wb") as f:
+                f.write(buf.getvalue())
+        else:
+            combined.write_parquet(self.table_path(table_name), compression="zstd")
         return len(new_df)
 
     # ------------------------------------------------------------------

@@ -7,7 +7,9 @@ from typing import Any
 
 import polars as pl
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, RedirectResponse
 
+from bci_longitudinal.api.dashboard import DASHBOARD_HTML
 from bci_longitudinal.biomarkers.features import BiomarkerExtractor
 from bci_longitudinal.qc.engine import SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
@@ -15,9 +17,12 @@ from bci_longitudinal.schema.models import SCHEMA_VERSION, export_json_schemas
 from bci_longitudinal.storage.lakehouse import BCILakehouse
 
 
-def create_app(lakehouse_dir: str | Path) -> FastAPI:
-    """Create a FastAPI application bound to a local BCILakehouse directory."""
-    lakehouse = BCILakehouse(lakehouse_dir)
+def create_app(
+    lakehouse_dir: str | Path,
+    storage_options: dict[str, Any] | None = None,
+) -> FastAPI:
+    """Create a FastAPI application + Clinical Dashboard bound to a local or cloud BCILakehouse."""
+    lakehouse = BCILakehouse(lakehouse_dir, storage_options=storage_options)
     engine = LakehouseQueryEngine(lakehouse)
 
     app = FastAPI(
@@ -25,9 +30,17 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
         version=SCHEMA_VERSION,
         description=(
             "Query longitudinal clinical neurorehabilitation scales, session metadata, "
-            "preprocessing lineage, and Zarr v3 signal windows."
+            "preprocessing lineage, biomarkers, QC reports, and Zarr v3 signal windows."
         ),
     )
+
+    @app.get("/", include_in_schema=False)
+    def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/dashboard")
+
+    @app.get("/dashboard", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard() -> HTMLResponse:
+        return HTMLResponse(content=DASHBOARD_HTML)
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -181,6 +194,28 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return report.model_dump(mode="json")
+
+    @app.get("/qc")
+    def cohort_qc(derived_pipeline: str | None = None) -> dict[str, Any]:
+        qc = SignalQCEngine()
+        reports = qc.evaluate_all_streams(lakehouse, derived_pipeline=derived_pipeline)
+        n_total = len(reports)
+        n_passed = sum(1 for r in reports if r.qc_passed)
+        return {
+            "total_streams": n_total,
+            "passed_streams": n_passed,
+            "pass_rate_pct": round(100.0 * n_passed / max(1, n_total), 2),
+            "streams": [
+                {
+                    "stream_id": r.stream_id,
+                    "subject_id": r.subject_id,
+                    "qc_passed": r.qc_passed,
+                    "qc_score": r.qc_score,
+                    "bad_channels": r.bad_channels,
+                }
+                for r in reports
+            ],
+        }
 
     @app.get("/biomarkers")
     def list_biomarkers(

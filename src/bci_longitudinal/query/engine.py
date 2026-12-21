@@ -51,8 +51,7 @@ class LakehouseQueryEngine:
     def _connect_duckdb(self) -> duckdb.DuckDBPyConnection:
         con = duckdb.connect(database=":memory:")
         for table_name in TABLE_SCHEMAS:
-            path = self.lakehouse.table_path(table_name)
-            if path.exists():
+            if self.lakehouse.table_exists(table_name):
                 df = self.lakehouse.load_table(table_name)
                 con.register(f"__tbl_{table_name}", df.to_arrow())
                 con.execute(f"CREATE VIEW {table_name} AS SELECT * FROM __tbl_{table_name}")
