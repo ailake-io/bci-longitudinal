@@ -8,17 +8,26 @@ from bci_longitudinal.biomarkers import (
 )
 from bci_longitudinal.ingestion import (
     IngestionResult,
+    Liu2024FetchResult,
     PhysioNetFetchResult,
     SyntheticDatasetResult,
     XDFIngestionResult,
+    fetch_liu2024_stroke,
     fetch_physionet_eegmmi,
     generate_synthetic_lakehouse,
     ingest_clinical_csv,
     ingest_edf_recording,
+    ingest_liu2024_from_dir,
     ingest_xdf_recording,
     write_synthetic_xdf,
 )
-from bci_longitudinal.interop import to_mne_epochs, to_mne_raw
+from bci_longitudinal.interop import (
+    BIDSExportResult,
+    export_to_bids_eeg,
+    to_mne_epochs,
+    to_mne_raw,
+)
+from bci_longitudinal.lineage import DatasetSnapshot, create_dataset_snapshot
 from bci_longitudinal.ml import (
     BenchmarkResult,
     DataLeakageError,
@@ -70,14 +79,15 @@ from bci_longitudinal.schema import (
     Subject,
     export_json_schemas,
 )
-from bci_longitudinal.storage import BCILakehouse, SignalZarrStore
+from bci_longitudinal.storage import BCILakehouse, SignalZarrStore, StorageDType
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "SCHEMA_VERSION",
     "AISGrade",
     "BCILakehouse",
+    "BIDSExportResult",
     "BenchmarkResult",
     "BiologicalSex",
     "BiomarkerExtractor",
@@ -86,6 +96,7 @@ __all__ = [
     "ClinicalAssessment",
     "ClinicalFilter",
     "DataLeakageError",
+    "DatasetSnapshot",
     "DeidentificationReceipt",
     "DerivedDataset",
     "EEGNet",
@@ -96,6 +107,7 @@ __all__ = [
     "InterventionParams",
     "InterventionType",
     "LakehouseQueryEngine",
+    "Liu2024FetchResult",
     "LongitudinalWindowDataset",
     "MultimodalWindowDataset",
     "PhysioNetFetchResult",
@@ -108,6 +120,7 @@ __all__ = [
     "SignalZarrStore",
     "SpatialReference",
     "SplitPartition",
+    "StorageDType",
     "StreamQCReport",
     "Subject",
     "SubjectStrictSplitter",
@@ -124,13 +137,17 @@ __all__ = [
     "compute_relative_bandpowers",
     "compute_subject_date_shift_days",
     "create_dataloaders",
+    "create_dataset_snapshot",
     "create_multimodal_dataloaders",
     "deidentify_edf",
     "export_json_schemas",
+    "export_to_bids_eeg",
+    "fetch_liu2024_stroke",
     "fetch_physionet_eegmmi",
     "generate_synthetic_lakehouse",
     "ingest_clinical_csv",
     "ingest_edf_recording",
+    "ingest_liu2024_from_dir",
     "ingest_xdf_recording",
     "pseudonymize_subject_id",
     "run_eegnet_benchmark",

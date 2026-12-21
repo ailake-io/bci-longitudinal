@@ -135,9 +135,12 @@ class ClinicalAssessment(_ContractModel):
     asia_sensory_lt: int | None = Field(default=None, ge=0, le=112)
     asia_sensory_pp: int | None = Field(default=None, ge=0, le=112)
 
-    # Stroke motor recovery scales
+    # Stroke motor recovery & acute clinical scales
     fugl_meyer_ue: int | None = Field(default=None, ge=0, le=66)
     fugl_meyer_le: int | None = Field(default=None, ge=0, le=34)
+    nihss: int | None = Field(default=None, ge=0, le=42)
+    barthel_mbi: int | None = Field(default=None, ge=0, le=100)
+    mrs: int | None = Field(default=None, ge=0, le=6)
 
     # General spasticity / notes / imaging
     ashworth_spasticity_max: float | None = Field(default=None, ge=0.0, le=4.0)

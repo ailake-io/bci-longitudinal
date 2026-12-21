@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time as _time
 import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from bci_longitudinal.schema.models import (
     Subject,
 )
 from bci_longitudinal.storage.lakehouse import BCILakehouse
+from bci_longitudinal.storage.zarr_store import StorageDType
 
 PHYSIONET_EEGMMI_BASE_URL = "https://physionet.org/files/eegmmidb/1.0.0"
 
@@ -154,9 +156,10 @@ def download_physionet_edf(
     run_num: int,
     cache_dir: str | Path,
     base_url: str = PHYSIONET_EEGMMI_BASE_URL,
-    timeout_sec: float = 30.0,
+    timeout_sec: float = 45.0,
+    max_retries: int = 3,
 ) -> Path:
-    """Download (or reuse cached) a single EDF+ file from PhysioNet EEGMMI."""
+    """Download (or reuse cached) a single EDF+ file from PhysioNet EEGMMI with retry."""
     if not (1 <= subject_num <= 109):
         raise ValueError(f"PhysioNet EEGMMI subject_num must be in 1..109, got {subject_num}")
     if not (1 <= run_num <= 14):
@@ -173,15 +176,33 @@ def download_physionet_edf(
 
     url = f"{base_url.rstrip('/')}/{subj_tag}/{filename}"
     tmp_path = dest_path.with_suffix(".edf.part")
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "bci-longitudinal/0.2.0 (+https://github.com/ailake-io/bci-longitudinal)"},
-    )
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp, tmp_path.open("wb") as out:
-        while chunk := resp.read(1024 * 256):
-            out.write(chunk)
-    tmp_path.replace(dest_path)
-    return dest_path
+    last_exc: Exception | None = None
+    for attempt in range(max_retries):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={
+                    "User-Agent": (
+                        "bci-longitudinal/0.4.0 "
+                        "(+https://github.com/ailake-io/bci-longitudinal)"
+                    )
+                },
+            )
+            with (
+                urllib.request.urlopen(req, timeout=timeout_sec) as resp,
+                tmp_path.open("wb") as out,
+            ):
+                while chunk := resp.read(1024 * 256):
+                    out.write(chunk)
+            tmp_path.replace(dest_path)
+            return dest_path
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            tmp_path.unlink(missing_ok=True)
+            if attempt + 1 < max_retries:
+                _time.sleep(1.5 * (2**attempt))
+    assert last_exc is not None
+    raise last_exc
 
 
 def fetch_physionet_eegmmi(
@@ -193,6 +214,7 @@ def fetch_physionet_eegmmi(
     simulate_longitudinal_clinical: bool = True,
     base_url: str = PHYSIONET_EEGMMI_BASE_URL,
     seed: int = 42,
+    storage_dtype: StorageDType = "float32",
 ) -> PhysioNetFetchResult:
     """Download real 64-channel human EEG EDF+ recordings from PhysioNet EEGMMI into a Lakehouse.
 
@@ -319,6 +341,7 @@ def fetch_physionet_eegmmi(
                 hardware_device="BCI2000-64ch",
                 power_line_hz=60,
                 overwrite=True,
+                storage_dtype=storage_dtype,
             )
             total_streams += 1
 

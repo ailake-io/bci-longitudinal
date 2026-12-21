@@ -27,6 +27,7 @@ from bci_longitudinal.schema.models import (
     Subject,
 )
 from bci_longitudinal.storage.lakehouse import BCILakehouse
+from bci_longitudinal.storage.zarr_store import StorageDType
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,9 @@ def ingest_clinical_csv(
                     asia_sensory_pp=_parse_optional_int(row.get("asia_sensory_pp")),
                     fugl_meyer_ue=_parse_optional_int(row.get("fugl_meyer_ue")),
                     fugl_meyer_le=_parse_optional_int(row.get("fugl_meyer_le")),
+                    nihss=_parse_optional_int(row.get("nihss")),
+                    barthel_mbi=_parse_optional_int(row.get("barthel_mbi") or row.get("mbi")),
+                    mrs=_parse_optional_int(row.get("mrs")),
                     ashworth_spasticity_max=_parse_optional_float(
                         row.get("ashworth_spasticity_max")
                     ),
@@ -179,6 +183,7 @@ def ingest_edf_recording(
     reference_scheme: SpatialReference = SpatialReference.RAW,
     power_line_hz: int = 60,
     overwrite: bool = False,
+    storage_dtype: StorageDType = "float32",
 ) -> IngestionResult:
     """Ingest a standard EDF/EDF+/BDF/BDF+ file into Zarr v3 + Parquet tables.
 
@@ -275,7 +280,12 @@ def ingest_edf_recording(
             "SourceFormat": path.suffix.lstrip(".").upper() or "EDF",
         },
     )
-    lakehouse.write_raw_signal(stream=stream, data=stacked, overwrite=overwrite)
+    lakehouse.write_raw_signal(
+        stream=stream,
+        data=stacked,
+        overwrite=overwrite,
+        storage_dtype=storage_dtype,
+    )
 
     # Extract embedded EDF+ annotations into EventMarker layer
     events: list[EventMarker] = []

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bci-longitudinal"
-version = "0.3.0"
+version = "0.4.0"
 description = "Open longitudinal schema specification and lightweight Lakehouse engine (Zarr v3 + Parquet + DuckDB/Polars) for clinical BCI neurorehabilitation."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

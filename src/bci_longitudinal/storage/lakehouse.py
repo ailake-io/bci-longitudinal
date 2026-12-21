@@ -26,7 +26,7 @@ from bci_longitudinal.schema.models import (
     SignalModality,
     Subject,
 )
-from bci_longitudinal.storage.zarr_store import SignalZarrStore
+from bci_longitudinal.storage.zarr_store import SignalZarrStore, StorageDType
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -61,6 +61,9 @@ TABLE_SCHEMAS: dict[str, dict[str, pl.DataType]] = {
         "asia_sensory_pp": pl.Int32,
         "fugl_meyer_ue": pl.Int32,
         "fugl_meyer_le": pl.Int32,
+        "nihss": pl.Int32,
+        "barthel_mbi": pl.Int32,
+        "mrs": pl.Int32,
         "ashworth_spasticity_max": pl.Float32,
         "medications": pl.List(pl.String),
         "therapist_notes": pl.String,
@@ -234,12 +237,20 @@ class BCILakehouse:
         return self.tables_dir / f"{table_name}.parquet"
 
     def load_table(self, table_name: str) -> pl.DataFrame:
-        """Load a Lakehouse Parquet table into a Polars DataFrame (typed empty if absent)."""
+        """Load a Lakehouse Parquet table into a Polars DataFrame (schema-evolution safe)."""
         path = self.table_path(table_name)
         schema = TABLE_SCHEMAS[table_name]
         if not path.exists():
             return pl.DataFrame(schema=schema)
-        return pl.read_parquet(path)
+        df = pl.read_parquet(path)
+        missing = [
+            pl.lit(None).cast(dtype).alias(col)
+            for col, dtype in schema.items()
+            if col not in df.columns
+        ]
+        if missing:
+            df = df.with_columns(missing)
+        return df.select(list(schema.keys()))
 
     def scan_table(self, table_name: str) -> pl.LazyFrame:
         """Return a Polars LazyFrame scanning a Lakehouse Parquet table."""
@@ -259,7 +270,7 @@ class BCILakehouse:
 
         path = self.table_path(table_name)
         if path.exists():
-            existing_df = pl.read_parquet(path)
+            existing_df = self.load_table(table_name)
             combined = pl.concat([existing_df, new_df], how="vertical")
             combined = combined.unique(subset=[pk], keep="last", maintain_order=True)
         else:
@@ -305,6 +316,7 @@ class BCILakehouse:
         chunk_sec: float = 4.0,
         chunks_per_shard: int = 16,
         overwrite: bool = False,
+        storage_dtype: StorageDType = "float32",
     ) -> RecordingStream:
         """Persist immutable raw signal array into Zarr v3 and register its RecordingStream row."""
         attrs = {
@@ -333,6 +345,7 @@ class BCILakehouse:
             chunk_sec=chunk_sec,
             chunks_per_shard=chunks_per_shard,
             overwrite=overwrite,
+            storage_dtype=storage_dtype,
         )
         self.upsert_streams([stream])
         return stream
@@ -362,6 +375,7 @@ class BCILakehouse:
         stream_id: str,
         config: PreprocessingConfig,
         overwrite: bool = False,
+        storage_dtype: StorageDType = "float32",
     ) -> DerivedDataset:
         """Compute and persist a versioned DerivedDataset from an immutable raw stream."""
         streams_df = self.load_table("recording_streams").filter(pl.col("stream_id") == stream_id)
@@ -430,6 +444,7 @@ class BCILakehouse:
                 "spatial_reference": str(config.spatial_reference),
             },
             overwrite=True,
+            storage_dtype=storage_dtype,
         )
         self.upsert_derived([record])
         return record
@@ -439,6 +454,7 @@ class BCILakehouse:
         config: PreprocessingConfig,
         modality: SignalModality = SignalModality.EEG,
         overwrite: bool = False,
+        storage_dtype: StorageDType = "float32",
     ) -> list[DerivedDataset]:
         """Materialize a preprocessing pipeline across all streams of a given modality."""
         streams_df = self.load_table("recording_streams").filter(
@@ -446,7 +462,14 @@ class BCILakehouse:
         )
         results: list[DerivedDataset] = []
         for stream_id in streams_df["stream_id"].to_list():
-            results.append(self.materialize_derived(stream_id, config, overwrite=overwrite))
+            results.append(
+                self.materialize_derived(
+                    stream_id,
+                    config,
+                    overwrite=overwrite,
+                    storage_dtype=storage_dtype,
+                )
+            )
         return results
 
     def summary(self) -> dict[str, Any]:

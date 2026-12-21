@@ -389,6 +389,9 @@ class BiomarkerExtractor:
                     "asia_motor_lems",
                     "fugl_meyer_ue",
                     "fugl_meyer_le",
+                    "nihss",
+                    "barthel_mbi",
+                    "mrs",
                 ]
             ),
             on="stream_id",
@@ -396,6 +399,7 @@ class BiomarkerExtractor:
         )
 
         biomarker_cols = [
+            "rel_delta",
             "rel_alpha_mu",
             "rel_beta",
             "erd_mu_pct",
@@ -403,7 +407,15 @@ class BiomarkerExtractor:
             "bsi_1_30hz",
             "cmc_beta_max",
         ]
-        scale_cols = ["wisci_ii", "asia_motor_lems", "fugl_meyer_ue", "fugl_meyer_le"]
+        scale_cols = [
+            "wisci_ii",
+            "asia_motor_lems",
+            "fugl_meyer_ue",
+            "fugl_meyer_le",
+            "nihss",
+            "barthel_mbi",
+            "mrs",
+        ]
 
         correlations: list[dict[str, Any]] = []
         for b_col in biomarker_cols:
