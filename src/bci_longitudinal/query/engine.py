@@ -33,6 +33,12 @@ class ClinicalFilter(BaseModel):
     max_fugl_meyer_ue: int | None = None
     min_fugl_meyer_le: int | None = None
     max_fugl_meyer_le: int | None = None
+    min_nihss: int | None = None
+    max_nihss: int | None = None
+    min_barthel_mbi: int | None = None
+    max_barthel_mbi: int | None = None
+    min_mrs: int | None = None
+    max_mrs: int | None = None
     max_assessment_gap_days: int | None = None
 
 
@@ -47,8 +53,9 @@ class LakehouseQueryEngine:
         for table_name in TABLE_SCHEMAS:
             path = self.lakehouse.table_path(table_name)
             if path.exists():
-                escaped = str(path.resolve()).replace("'", "''")
-                con.execute(f"CREATE VIEW {table_name} AS SELECT * FROM read_parquet('{escaped}')")
+                df = self.lakehouse.load_table(table_name)
+                con.register(f"__tbl_{table_name}", df.to_arrow())
+                con.execute(f"CREATE VIEW {table_name} AS SELECT * FROM __tbl_{table_name}")
             else:
                 empty_df = self.lakehouse.load_table(table_name)
                 con.register(f"__empty_{table_name}", empty_df.to_arrow())
@@ -108,6 +115,9 @@ class LakehouseQueryEngine:
                 ca.asia_motor_lems,
                 ca.fugl_meyer_ue,
                 ca.fugl_meyer_le,
+                ca.nihss,
+                ca.barthel_mbi,
+                ca.mrs,
                 ca.ashworth_spasticity_max,
                 CASE
                     WHEN ca.assessment_date IS NULL THEN NULL
@@ -226,6 +236,18 @@ class LakehouseQueryEngine:
             lf = lf.filter(pl.col("fugl_meyer_le") >= f.min_fugl_meyer_le)
         if f.max_fugl_meyer_le is not None:
             lf = lf.filter(pl.col("fugl_meyer_le") <= f.max_fugl_meyer_le)
+        if f.min_nihss is not None:
+            lf = lf.filter(pl.col("nihss") >= f.min_nihss)
+        if f.max_nihss is not None:
+            lf = lf.filter(pl.col("nihss") <= f.max_nihss)
+        if f.min_barthel_mbi is not None:
+            lf = lf.filter(pl.col("barthel_mbi") >= f.min_barthel_mbi)
+        if f.max_barthel_mbi is not None:
+            lf = lf.filter(pl.col("barthel_mbi") <= f.max_barthel_mbi)
+        if f.min_mrs is not None:
+            lf = lf.filter(pl.col("mrs") >= f.min_mrs)
+        if f.max_mrs is not None:
+            lf = lf.filter(pl.col("mrs") <= f.max_mrs)
         if f.max_assessment_gap_days is not None:
             lf = lf.filter(pl.col("assessment_gap_days") <= f.max_assessment_gap_days)
         return lf
@@ -251,6 +273,9 @@ class LakehouseQueryEngine:
                 ca.asia_motor_lems,
                 ca.fugl_meyer_ue,
                 ca.fugl_meyer_le,
+                ca.nihss,
+                ca.barthel_mbi,
+                ca.mrs,
                 ca.ashworth_spasticity_max
             FROM subjects sub
             JOIN clinical_assessments ca ON sub.subject_id = ca.subject_id
@@ -310,6 +335,9 @@ class LakehouseQueryEngine:
             "asia_motor_lems": pl.Int32,
             "fugl_meyer_ue": pl.Int32,
             "fugl_meyer_le": pl.Int32,
+            "nihss": pl.Int32,
+            "barthel_mbi": pl.Int32,
+            "mrs": pl.Int32,
         }
 
         if streams_df.is_empty():
@@ -413,4 +441,7 @@ def _make_window_row(
         "asia_motor_lems": st["asia_motor_lems"],
         "fugl_meyer_ue": st["fugl_meyer_ue"],
         "fugl_meyer_le": st["fugl_meyer_le"],
+        "nihss": st["nihss"],
+        "barthel_mbi": st["barthel_mbi"],
+        "mrs": st["mrs"],
     }

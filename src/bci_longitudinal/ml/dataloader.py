@@ -42,14 +42,17 @@ class LongitudinalWindowDataset(Dataset[dict[str, Any]]):
         normalize: Literal["none", "zscore"] = "none",
         label_encoder: dict[str, int] | None = None,
         transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
+        preload: bool = False,
     ) -> None:
         self.lakehouse = lakehouse
         self.window_index = window_index
         self.channel_indices = channel_indices
         self.normalize = normalize
         self.transform = transform
+        self.preload = preload
 
         self._rows: list[dict[str, Any]] = window_index.to_dicts()
+        self._preloaded_signals: list[torch.Tensor] | None = None
 
         if label_encoder is not None:
             self.label_encoder = dict(label_encoder)
@@ -58,6 +61,23 @@ class LongitudinalWindowDataset(Dataset[dict[str, Any]]):
                 {str(r["event_label"]) for r in self._rows if r.get("event_label") is not None}
             )
             self.label_encoder = {lbl: idx for idx, lbl in enumerate(unique_labels)}
+
+        if self.preload and self._rows:
+            self._preloaded_signals = [self._load_signal_tensor(row) for row in self._rows]
+
+    def _load_signal_tensor(self, row: dict[str, Any]) -> torch.Tensor:
+        arr = self.lakehouse.read_signal_window(
+            zarr_path=row["zarr_path"],
+            start_sample=int(row["start_sample"]),
+            end_sample=int(row["end_sample"]),
+            derived=bool(row["is_derived"]),
+            channel_indices=self.channel_indices,
+        )
+        if self.normalize == "zscore":
+            mean = arr.mean(axis=1, keepdims=True)
+            std = arr.std(axis=1, keepdims=True)
+            arr = (arr - mean) / np.where(std < 1e-6, 1.0, std)
+        return torch.from_numpy(np.ascontiguousarray(arr, dtype=np.float32))
 
     @property
     def subject_ids(self) -> set[str]:
@@ -68,20 +88,11 @@ class LongitudinalWindowDataset(Dataset[dict[str, Any]]):
 
     def __getitem__(self, idx: int) -> dict[str, Any]:
         row = self._rows[idx]
-        arr = self.lakehouse.read_signal_window(
-            zarr_path=row["zarr_path"],
-            start_sample=int(row["start_sample"]),
-            end_sample=int(row["end_sample"]),
-            derived=bool(row["is_derived"]),
-            channel_indices=self.channel_indices,
-        )
+        if self._preloaded_signals is not None:
+            tensor = self._preloaded_signals[idx]
+        else:
+            tensor = self._load_signal_tensor(row)
 
-        if self.normalize == "zscore":
-            mean = arr.mean(axis=1, keepdims=True)
-            std = arr.std(axis=1, keepdims=True)
-            arr = (arr - mean) / np.where(std < 1e-6, 1.0, std)
-
-        tensor = torch.from_numpy(np.ascontiguousarray(arr, dtype=np.float32))
         if self.transform is not None:
             tensor = self.transform(tensor)
 
@@ -103,6 +114,9 @@ class LongitudinalWindowDataset(Dataset[dict[str, Any]]):
             "asia_motor_lems": _opt_float(row.get("asia_motor_lems")),
             "fugl_meyer_ue": _opt_float(row.get("fugl_meyer_ue")),
             "fugl_meyer_le": _opt_float(row.get("fugl_meyer_le")),
+            "nihss": _opt_float(row.get("nihss")),
+            "barthel_mbi": _opt_float(row.get("barthel_mbi")),
+            "mrs": _opt_float(row.get("mrs")),
         }
 
 
@@ -126,6 +140,7 @@ def create_dataloaders(
     shuffle_train: bool = True,
     qc_filter: bool = False,
     qc_thresholds: QCThresholds | None = None,
+    preload: bool = False,
 ) -> dict[str, DataLoader[dict[str, Any]]]:
     """Query windows by clinical criteria and return leakage-free PyTorch DataLoaders.
 
@@ -175,6 +190,7 @@ def create_dataloaders(
             channel_indices=channel_indices,
             normalize=normalize,
             label_encoder=shared_encoder,
+            preload=preload,
         )
         loaders[split_name] = DataLoader(
             ds,

@@ -64,6 +64,7 @@ def run_eegnet_benchmark(
     batch_size: int = 16,
     lr: float = 1e-3,
     seed: int = 42,
+    preload: bool = True,
 ) -> BenchmarkResult:
     """Train and evaluate EEGNet directly over a BCILakehouse with zero-leakage guarantees."""
     torch.manual_seed(seed)
@@ -93,6 +94,7 @@ def run_eegnet_benchmark(
         batch_size=batch_size,
         normalize="zscore",
         qc_filter=qc_filter,
+        preload=preload,
     )
 
     train_ds = loaders["train"].dataset

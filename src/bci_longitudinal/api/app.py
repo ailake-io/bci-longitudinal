@@ -71,6 +71,10 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
         max_lems: int | None = None,
         min_fugl_meyer_ue: int | None = None,
         max_fugl_meyer_ue: int | None = None,
+        min_nihss: int | None = None,
+        max_nihss: int | None = None,
+        min_mrs: int | None = None,
+        max_mrs: int | None = None,
         derived_pipeline: str | None = None,
     ) -> list[dict[str, Any]]:
         clinical_filter = ClinicalFilter(
@@ -83,6 +87,10 @@ def create_app(lakehouse_dir: str | Path) -> FastAPI:
             max_asia_motor_lems=max_lems,
             min_fugl_meyer_ue=min_fugl_meyer_ue,
             max_fugl_meyer_ue=max_fugl_meyer_ue,
+            min_nihss=min_nihss,
+            max_nihss=max_nihss,
+            min_mrs=min_mrs,
+            max_mrs=max_mrs,
         )
         df = engine.query_longitudinal_streams(
             clinical_filter=clinical_filter,

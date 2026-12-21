@@ -9,9 +9,12 @@ import typer
 
 from bci_longitudinal.biomarkers.features import BiomarkerExtractor
 from bci_longitudinal.ingestion.edf_ingestor import ingest_clinical_csv, ingest_edf_recording
+from bci_longitudinal.ingestion.liu2024 import fetch_liu2024_stroke
 from bci_longitudinal.ingestion.physionet import fetch_physionet_eegmmi
 from bci_longitudinal.ingestion.synthetic import generate_synthetic_lakehouse
 from bci_longitudinal.ingestion.xdf_ingestor import ingest_xdf_recording
+from bci_longitudinal.interop.bids_exporter import export_to_bids_eeg
+from bci_longitudinal.lineage.snapshot import create_dataset_snapshot
 from bci_longitudinal.ml.benchmark import run_eegnet_benchmark
 from bci_longitudinal.privacy.deidentify import deidentify_edf
 from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
@@ -97,8 +100,11 @@ def ingest_edf_cmd(
     modality: SignalModality = typer.Option(SignalModality.EEG, "--modality"),
     clinical_csv: Path | None = typer.Option(None, "--clinical-csv"),
     overwrite: bool = typer.Option(False, "--overwrite"),
+    storage_dtype: str = typer.Option("float32", "--storage-dtype", help="float32 or int16"),
 ) -> None:
     """Ingest an EDF/BDF recording (and optional clinical CSV) into Zarr v3 + Parquet."""
+    if storage_dtype not in {"float32", "int16"}:
+        raise typer.BadParameter("storage_dtype must be 'float32' or 'int16'")
     lake = BCILakehouse(lakehouse)
     if clinical_csv is not None:
         ingest_clinical_csv(lake, clinical_csv)
@@ -112,6 +118,7 @@ def ingest_edf_cmd(
         protocol_phase=protocol_phase,
         modality=modality,
         overwrite=overwrite,
+        storage_dtype=storage_dtype,  # type: ignore[arg-type]
     )
     typer.echo(
         json.dumps(
@@ -224,8 +231,11 @@ def fetch_physionet_cmd(
     simulate_clinical: bool = typer.Option(
         True, "--simulate-clinical/--no-simulate-clinical"
     ),
+    storage_dtype: str = typer.Option("float32", "--storage-dtype", help="float32 or int16"),
 ) -> None:
     """Download real 64-ch human EEG from PhysioNet EEGMMI v1.0.0 into a Lakehouse."""
+    if storage_dtype not in {"float32", "int16"}:
+        raise typer.BadParameter("storage_dtype must be 'float32' or 'int16'")
     subj_list = [int(s.strip()) for s in subjects.split(",") if s.strip()]
     run_list = [int(r.strip()) for r in runs.split(",") if r.strip()]
     res = fetch_physionet_eegmmi(
@@ -234,6 +244,7 @@ def fetch_physionet_cmd(
         runs=run_list,
         cache_dir=cache_dir,
         simulate_longitudinal_clinical=simulate_clinical,
+        storage_dtype=storage_dtype,  # type: ignore[arg-type]
     )
     typer.echo(
         json.dumps(
@@ -406,6 +417,90 @@ def benchmark(
         batch_size=batch_size,
     )
     typer.echo(res.model_dump_json(indent=2))
+
+
+@app.command("fetch-liu2024")
+def fetch_liu2024_cmd(
+    output: Path = typer.Option(Path("./data/liu2024_stroke_lake"), "--output", "-o"),
+    subjects: str | None = typer.Option(
+        None, "--subjects", help="Optional comma-separated IDs (1..50); defaults to all 50."
+    ),
+    cache_dir: Path | None = typer.Option(None, "--cache-dir"),
+    storage_dtype: str = typer.Option("int16", "--storage-dtype", help="int16 or float32"),
+    include_eog: bool = typer.Option(False, "--include-eog"),
+) -> None:
+    """Download and ingest Liu et al. (2024) 50 Acute Stroke Patients EEG + NIHSS/MBI/mRS."""
+    if storage_dtype not in {"float32", "int16"}:
+        raise typer.BadParameter("storage_dtype must be 'float32' or 'int16'")
+    subj_list = [int(s.strip()) for s in subjects.split(",") if s.strip()] if subjects else None
+    res = fetch_liu2024_stroke(
+        output_dir=output,
+        subjects=subj_list,
+        cache_dir=cache_dir,
+        storage_dtype=storage_dtype,  # type: ignore[arg-type]
+        include_eog=include_eog,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "lakehouse_dir": str(res.lakehouse_dir),
+                "subjects": len(res.subjects),
+                "streams": res.n_streams,
+                "events": res.n_events,
+                "assessments": res.n_assessments,
+                "storage_dtype": res.storage_dtype,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command("export-bids")
+def export_bids_cmd(
+    lakehouse_dir: Path = typer.Argument(...),
+    output: Path = typer.Option(..., "--output", "-o"),
+    dataset_name: str = typer.Option("BCI Longitudinal Dataset", "--name"),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+    task_label: str = typer.Option("bci", "--task"),
+) -> None:
+    """Export a Lakehouse cohort to an OpenNeuro-ready BIDS-EEG 1.9.0 directory tree."""
+    lake = BCILakehouse(lakehouse_dir)
+    res = export_to_bids_eeg(
+        lakehouse=lake,
+        bids_root=output,
+        dataset_name=dataset_name,
+        derived_pipeline=derived_pipeline,
+        task_label=task_label,
+    )
+    typer.echo(
+        json.dumps(
+            {
+                "bids_root": str(res.bids_root),
+                "subjects": res.n_subjects,
+                "sessions": res.n_sessions,
+                "eeg_files": res.n_eeg_files,
+            },
+            indent=2,
+        )
+    )
+
+
+@app.command()
+def snapshot(
+    lakehouse_dir: Path = typer.Argument(...),
+    output: Path | None = typer.Option(None, "--output", "-o"),
+    derived_pipeline: str | None = typer.Option(None, "--derived-pipeline"),
+    notes: str | None = typer.Option(None, "--notes"),
+) -> None:
+    """Create a deterministic SHA-256 citation snapshot manifest for reproducible papers."""
+    lake = BCILakehouse(lakehouse_dir)
+    snap = create_dataset_snapshot(
+        lakehouse=lake,
+        derived_pipeline=derived_pipeline,
+        notes=notes,
+        output_path=output,
+    )
+    typer.echo(snap.model_dump_json(indent=2))
 
 
 @app.command()

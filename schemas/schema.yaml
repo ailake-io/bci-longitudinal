@@ -63,6 +63,9 @@ entities:
       asia_sensory_pp: { type: integer, required: false, ge: 0, le: 112, description: "Pin Prick sensory score (0-112)." }
       fugl_meyer_ue: { type: integer, required: false, ge: 0, le: 66, description: "Fugl-Meyer Assessment Upper Extremity motor score (0-66)." }
       fugl_meyer_le: { type: integer, required: false, ge: 0, le: 34, description: "Fugl-Meyer Assessment Lower Extremity motor score (0-34)." }
+      nihss: { type: integer, required: false, ge: 0, le: 42, description: "National Institutes of Health Stroke Scale (0-42)." }
+      barthel_mbi: { type: integer, required: false, ge: 0, le: 100, description: "Modified Barthel Index (0-100)." }
+      mrs: { type: integer, required: false, ge: 0, le: 6, description: "Modified Rankin Scale (0-6)." }
       ashworth_spasticity_max: { type: float, required: false, ge: 0.0, le: 4.0, description: "Modified Ashworth Scale (0, 1, 1.5, 2, 3, 4)." }
       medications: { type: array<string>, required: false, default: [] }
       therapist_notes: { type: string, required: false }

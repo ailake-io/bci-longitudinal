@@ -30,6 +30,7 @@ Documentação técnica detalhada:
 - [`docs/architecture.md`](docs/architecture.md) — Arquitetura das 4 camadas, alinhamento temporal e garantias anti-vazamento.
 - [`docs/schema_specification.md`](docs/schema_specification.md) — Diagrama ER, escalas clínicas (WISCI-II, ASIA, LEMS, Fugl-Meyer) e mapeamento BIDS/NWB.
 - [`docs/data_layout.md`](docs/data_layout.md) — Layout em disco/S3, estratégia de sharding Zarr v3 e atributos `zarr.json`.
+- [`docs/benchmarks.md`](docs/benchmarks.md) — Benchmarks reais em PhysioNet EEGMMI (64 ch) e Liu et al. 2024 (50 pacientes reais de AVC agudo + NIHSS/MBI/mRS).
 - [`schemas/schema.yaml`](schemas/schema.yaml) — Especificação canônica das entidades.
 
 ---
@@ -54,13 +55,21 @@ uv sync --python 3.12
 
 ## Início Rápido (CLI)
 
-### 1. Testar com dados reais humanos de 64 canais (PhysioNet EEGMMI v1.0.0)
+### 1. Testar com dados reais humanos (PhysioNet EEGMMI 64 ch ou Liu2024 50 pacientes de AVC)
 
-Não tem dados clínicos próprios? Baixe e ingira gravações reais de EEG de 64 canais do PhysioNet em 1 comando:
+Não tem dados clínicos próprios? Baixe e ingira dados reais em 1 comando:
 
 ```bash
+# 64 canais humanos (PhysioNet EEGMMI v1.0.0)
 uv run bci-lake fetch-physionet --output ./data/physionet_lakehouse --subjects 1,2,3 --runs 4,8,12
-uv run bci-lake qc ./data/physionet_lakehouse --html-out ./data/qc_report.html
+
+# 50 pacientes reais de AVC agudo + NIHSS, MBI e mRS (Liu et al., 2024, Scientific Data)
+uv run bci-lake fetch-liu2024 --output ./data/liu2024_lake --storage-dtype int16
+
+# Auditoria de QC, snapshot citável SHA-256 e exportação BIDS-EEG 1.9.0
+uv run bci-lake qc ./data/liu2024_lake --html-out ./data/qc_report.html
+uv run bci-lake snapshot ./data/liu2024_lake --output ./data/snapshot.json
+uv run bci-lake export-bids ./data/liu2024_lake --output ./data/liu2024_bids
 ```
 
 ### 2. Ou gerar um Lakehouse longitudinal sintético (EDF + CSV clínico + VR/FES)
