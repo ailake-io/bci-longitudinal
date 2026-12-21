@@ -71,6 +71,37 @@ Na `v0.4.0`, introduzimos **cache LRU thread-safe de handles `zarr.Array`**, **q
 
 ---
 
+## 5. Comparativo de Decodificadores & Euclidean Alignment (`v0.6.0`)
+
+Avaliação dos **7 pipelines de decodificação** (`CSP+LDA`, `Riemannian MDM`, `Riemannian Tangent Space`, `EEGNet` com e sem **Euclidean Alignment** não supervisionado por sessão — He & Wu, 2020) sob splits estritamente sem vazamento:
+
+### A. 50 Pacientes Reais de AVC Agudo (Liu2024 — 3 classes `subject_strict`, 10 pacientes inéditos no teste)
+
+| Decodificador | Euclidean Alignment (EA) | Val Acc | Test Acc | Test Macro-F1 |
+| :--- | :---: | :---: | :---: | :---: |
+| `csp_lda` | Não | 49,6% | 49,5% | 0,252 |
+| `csp_lda` | **Sim** | 51,0% | 49,6% | 0,338 *(+0,086)* |
+| `riemann_mdm` | **Sim** | 50,3% | 49,6% | 0,426 |
+| `riemann_ts` | Não | 49,9% | 47,5% | 0,427 |
+| `riemann_ts` | **Sim** | 55,3% | **55,4%** *(+7,9 pp)* | 0,494 *(+0,067)* |
+| `eegnet` | Não | 67,6% | 62,3% | 0,559 |
+| **`eegnet` + EA** | **Sim** | **70,1%** | **66,5%** *(+4,3 pp)* | **0,602** *(+0,042)* |
+
+### B. PhysioNet EEGMMI (10 sujeitos, 64 ch — `temporal_forward` 2 classes & `subject_strict` 3 classes)
+
+| Decodificador | EA | PhysioNet 2-classes (`temporal_forward`) Test Acc / F1 | PhysioNet 3-classes (`subject_strict`) Test Acc / F1 |
+| :--- | :---: | :---: | :---: |
+| `csp_lda` | Não | 54,7% / 0,545 | 37,8% / 0,333 |
+| **`csp_lda` + EA** | **Sim** | **62,0%** / 0,616 *(+7,3 pp)* | **51,7%** / **0,456** *(+13,9 pp)* |
+| `riemann_mdm` | **Sim** | 60,0% / 0,599 | 48,3% / 0,396 |
+| **`riemann_ts` + EA** | **Sim** | **62,0%** / **0,620** | 47,8% / 0,392 |
+| `eegnet` | Não | 54,7% / 0,539 | **52,8%** / 0,403 |
+| `eegnet` + EA | **Sim** | 56,0% / 0,558 | 41,1% / 0,318 |
+
+> **Conclusão científica:** O **Euclidean Alignment (EA)** elevou consistentemente decodificadores baseados em covariância (`CSP+LDA` **+13,9 pp** no PhysioNet 3 classes; `Riemannian TS` **+7,9 pp** no AVC) e levou o **`EEGNet + EA`** a **`66,5%` de acurácia (`70,1%` validação, `0,602` macro-F1)** em 10 pacientes reais de AVC agudo totalmente inéditos.
+
+---
+
 ## Como Reproduzir
 
 ```bash

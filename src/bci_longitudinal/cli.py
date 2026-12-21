@@ -16,7 +16,7 @@ from bci_longitudinal.ingestion.synthetic import generate_synthetic_lakehouse
 from bci_longitudinal.ingestion.xdf_ingestor import ingest_xdf_recording
 from bci_longitudinal.interop.bids_exporter import export_to_bids_eeg
 from bci_longitudinal.lineage.snapshot import create_dataset_snapshot
-from bci_longitudinal.ml.benchmark import run_eegnet_benchmark
+from bci_longitudinal.ml.benchmark import run_bci_benchmark, run_decoder_suite
 from bci_longitudinal.privacy.deidentify import deidentify_edf
 from bci_longitudinal.qc.engine import QCThresholds, SignalQCEngine
 from bci_longitudinal.query.engine import ClinicalFilter, LakehouseQueryEngine
@@ -387,7 +387,17 @@ def biomarkers(
 
 @app.command()
 def benchmark(
-    lakehouse_dir: Path = typer.Argument(...),
+    lakehouse_dir: str = typer.Argument(..., help="Local path or cloud URI"),
+    decoder: str = typer.Option(
+        "eegnet",
+        "--decoder",
+        help="eegnet, csp_lda, riemann_mdm, riemann_ts, or suite (runs all).",
+    ),
+    ea: bool = typer.Option(
+        False,
+        "--ea/--no-ea",
+        help="Apply unsupervised per-session Euclidean Alignment (He & Wu, 2020).",
+    ),
     split_mode: str = typer.Option(
         "subject_strict",
         "--split-mode",
@@ -403,22 +413,39 @@ def benchmark(
     batch_size: int = typer.Option(16, "--batch-size", min=1),
     qc_filter: bool = typer.Option(False, "--qc-filter"),
 ) -> None:
-    """Run a reproducible zero-leakage PyTorch EEGNet longitudinal benchmark."""
+    """Run reproducible zero-leakage BCI benchmarks (EEGNet, CSP+LDA, Riemannian + EA)."""
     if split_mode not in {"subject_strict", "temporal_forward"}:
         raise typer.BadParameter("split_mode must be 'subject_strict' or 'temporal_forward'")
+    valid_decoders = {"eegnet", "csp_lda", "riemann_mdm", "riemann_ts", "suite"}
+    if decoder not in valid_decoders:
+        raise typer.BadParameter(f"decoder must be one of {sorted(valid_decoders)}")
     lake = BCILakehouse(lakehouse_dir)
     label_list = [lbl.strip() for lbl in labels.split(",") if lbl.strip()]
-    res = run_eegnet_benchmark(
-        lakehouse=lake,
-        event_labels=label_list,
-        window_sec=window_sec,
-        split_mode=split_mode,  # type: ignore[arg-type]
-        derived_pipeline=derived_pipeline,
-        qc_filter=qc_filter,
-        epochs=epochs,
-        batch_size=batch_size,
-    )
-    typer.echo(res.model_dump_json(indent=2))
+    if decoder == "suite":
+        results = run_decoder_suite(
+            lakehouse=lake,
+            event_labels=label_list,
+            window_sec=window_sec,
+            split_mode=split_mode,  # type: ignore[arg-type]
+            derived_pipeline=derived_pipeline,
+            epochs=epochs,
+            batch_size=batch_size,
+        )
+        typer.echo(json.dumps([r.model_dump(mode="json") for r in results], indent=2))
+    else:
+        res = run_bci_benchmark(
+            lakehouse=lake,
+            decoder=decoder,  # type: ignore[arg-type]
+            euclidean_alignment=ea,
+            event_labels=label_list,
+            window_sec=window_sec,
+            split_mode=split_mode,  # type: ignore[arg-type]
+            derived_pipeline=derived_pipeline,
+            qc_filter=qc_filter,
+            epochs=epochs,
+            batch_size=batch_size,
+        )
+        typer.echo(res.model_dump_json(indent=2))
 
 
 @app.command("fetch-liu2024")
