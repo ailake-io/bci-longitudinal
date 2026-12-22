@@ -100,7 +100,7 @@ from bci_longitudinal.storage import (
     sync_lakehouse_to_sql,
 )
 
-__version__ = "0.6.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "SCHEMA_VERSION",

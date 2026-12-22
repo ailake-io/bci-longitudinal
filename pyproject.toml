@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bci-longitudinal"
-version = "0.6.0"
+version = "1.0.0"
 description = "Open longitudinal schema specification and lightweight Lakehouse engine (Zarr v3 + Parquet + DuckDB/Polars) for clinical BCI neurorehabilitation."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -14,7 +14,7 @@ authors = [
 ]
 keywords = ["bci", "eeg", "semg", "neurorehabilitation", "zarr", "lakehouse", "duckdb", "polars", "pytorch", "bids"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Healthcare Industry",
     "License :: OSI Approved :: MIT License",
@@ -74,7 +74,7 @@ bci-lake = "bci_longitudinal.cli:app"
 [project.urls]
 Homepage = "https://github.com/ailake-io/bci-longitudinal"
 Repository = "https://github.com/ailake-io/bci-longitudinal"
-Documentation = "https://github.com/ailake-io/bci-longitudinal/tree/main/docs"
+Documentation = "https://ailake-io.github.io/bci-longitudinal/"
 Issues = "https://github.com/ailake-io/bci-longitudinal/issues"
 
 [tool.hatch.build.targets.wheel]
@@ -90,6 +90,7 @@ include = [
     "/docs",
     "/tests",
     "/README.md",
+    "/CHANGELOG.md",
     "/LICENSE",
     "/CITATION.cff",
     "/pyproject.toml",

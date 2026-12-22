@@ -1,0 +1,53 @@
+site_name: BCI Longitudinal Lakehouse
+site_description: Open longitudinal schema specification and lightweight Lakehouse engine (Zarr v3 + Parquet + DuckDB/Polars + PyTorch) for clinical BCI neurorehabilitation.
+site_url: https://ailake-io.github.io/bci-longitudinal/
+repo_url: https://github.com/ailake-io/bci-longitudinal
+repo_name: ailake-io/bci-longitudinal
+
+theme:
+  name: material
+  language: pt
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tabs
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Início: index.md
+  - Arquitetura: architecture.md
+  - Especificação do Schema: schema_specification.md
+  - Layout Zarr v3 & Parquet: data_layout.md
+  - Benchmarks Reais: benchmarks.md
+  - Deployment & Nuvem: deployment.md

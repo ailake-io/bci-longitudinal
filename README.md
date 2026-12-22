@@ -1,8 +1,10 @@
 # BCI Longitudinal Schema & Lakehouse Engine
 
+[![Release v1.0.0](https://img.shields.io/badge/release-v1.0.0-brightgreen.svg)](https://github.com/ailake-io/bci-longitudinal/releases)
+[![CI](https://github.com/ailake-io/bci-longitudinal/actions/workflows/ci.yml/badge.svg)](https://github.com/ailake-io/bci-longitudinal/actions/workflows/ci.yml)
 [![Python 3.11-3.13](https://img.shields.io/badge/python-3.11--3.13-blue.svg)](#instalação)
-[![Schema v0.1.0](https://img.shields.io/badge/schema-v0.1.0-green.svg)](schemas/schema.yaml)
-[![Zarr v3](https://img.shields.io/badge/signals-Zarr%20v3%20(Sharding%2BBlosc2)-orange.svg)](docs/data_layout.md)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-indigo.svg)](https://ailake-io.github.io/bci-longitudinal/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
 Especificação aberta de **schema longitudinal** e motor **Lakehouse leve** (Zarr v3 + Parquet + DuckDB/Polars + PyTorch) para estudos clínicos longitudinais de neurorreabilitação baseada em Interface Cérebro-Máquina (BCI), inspirados em protocolos como o **WANR** (Nicolelis et al., 2026) e ensaios clínicos de AVC (Bastos-Filho; Castellano).
 
@@ -32,6 +34,7 @@ Documentação técnica detalhada:
 - [`docs/data_layout.md`](docs/data_layout.md) — Layout em disco/S3, estratégia de sharding Zarr v3 e atributos `zarr.json`.
 - [`docs/benchmarks.md`](docs/benchmarks.md) — Benchmarks reais em PhysioNet EEGMMI (64 ch) e Liu et al. 2024 (50 pacientes reais de AVC agudo + NIHSS/MBI/mRS).
 - [`docs/deployment.md`](docs/deployment.md) — Dashboard Clínico (`/dashboard`), S3/MinIO (`fsspec`), sync PostgreSQL/SQLite e Docker Compose.
+- [`paper/paper.md`](paper/paper.md) — Rascunho do artigo científico de software (formato JOSS) + [`CHANGELOG.md`](CHANGELOG.md).
 - [`schemas/schema.yaml`](schemas/schema.yaml) — Especificação canônica das entidades.
 
 ---

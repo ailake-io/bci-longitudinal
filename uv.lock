@@ -177,7 +177,7 @@ wheels = [
 
 [[package]]
 name = "bci-longitudinal"
-version = "0.6.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "duckdb" },
