@@ -1,6 +1,6 @@
 # Especificação do Schema Longitudinal (`v0.1.0`)
 
-A especificação canônica em formato legível por máquina reside em [`schemas/schema.yaml`](../schemas/schema.yaml) e é implementada com validação estrita em [`src/bci_longitudinal/schema/models.py`](../src/bci_longitudinal/schema/models.py) usando **Pydantic v2**.
+A especificação canônica em formato legível por máquina reside em [`schemas/schema.yaml`](https://github.com/ailake-io/bci-longitudinal/blob/main/schemas/schema.yaml) e é implementada com validação estrita em [`src/bci_longitudinal/schema/models.py`](https://github.com/ailake-io/bci-longitudinal/blob/main/src/bci_longitudinal/schema/models.py) usando **Pydantic v2**.
 
 ---
 
